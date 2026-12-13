@@ -30,6 +30,7 @@ public sealed class CodeUnit(SemanticModel model, SyntaxNode scope)
         PrimaryConstructorBaseTypeSyntax => true,
         // A local declarator initializer belongs to its enclosing method's unit; only field and event initializers form their own unit.
         VariableDeclaratorSyntax { Initializer: not null, Parent.Parent: FieldDeclarationSyntax or EventFieldDeclarationSyntax } => true,
+        VariableDeclaratorSyntax => false,
         _ => InitializerExpression(scope) is not null,
     };
 
@@ -42,15 +43,22 @@ public sealed class CodeUnit(SemanticModel model, SyntaxNode scope)
         {
             collector.Visit(operation);
         }
-        return EnviedAccessFindings(collector.Accesses, path)
+        return EnviedAccessFindings(collector.Accesses, ContainingType, path)
             .Concat(collector.CallSites.SelectMany(site => site.CollectFindings(path)))
             .ToList();
     }
 
-    private IEnumerable<SmellFinding> EnviedAccessFindings(IEnumerable<MemberAccess> accesses, string path) =>
+    private ITypeSymbol? ContainingType => scope.Ancestors().OfType<TypeDeclarationSyntax>().FirstOrDefault() is { } type
+        ? model.GetDeclaredSymbol(type) as ITypeSymbol
+        : null;
+
+    private IEnumerable<SmellFinding> EnviedAccessFindings(IEnumerable<MemberAccess> accesses, ITypeSymbol? containingType, string path) =>
         Receiver.EnviedFrom(accesses
-            .Where(access => access.IsCountable)
+            .Where(access => access.IsCountableNonTuple && !IsOnType(access, containingType))
             .GroupBy(access => access.ReceiverKey, access => access.ToReceiverAccess()), path);
+
+    private static bool IsOnType(MemberAccess access, ITypeSymbol? type) =>
+        access.ReceiverType is { } receiverType && SymbolEqualityComparer.Default.Equals(receiverType, type);
 
     private IEnumerable<IOperation> RootOperations => scope switch
     {

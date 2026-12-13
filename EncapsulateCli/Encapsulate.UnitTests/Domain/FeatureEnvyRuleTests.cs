@@ -28,7 +28,7 @@ public class FeatureEnvyRuleTests
     [InlineData("var x = new Order { Total = 1, Tax = 2 };", 0)]
     [InlineData("var a = o[0] + o[1];", 0)]
     [InlineData("if (o is { Total: 1, Tax: 2 }) { }", 0)]
-    [InlineData("var t = (1, 2); var a = t.Item1 + t.Item2;", 1)]
+    [InlineData("var t = (1, 2); var a = t.Item1 + t.Item2;", 0)]
     [InlineData("System.Func<int> f = () => o.Total + o.Tax;", 1)]
     public void CountsAccessesPerReceiverInMethod(string body, int expected)
     {
@@ -145,6 +145,56 @@ public class FeatureEnvyRuleTests
         var findings = analysis.Scan(source);
 
         Assert.Equal([new SmellFinding(Analysis.TargetPath, 4, 15, SmellKind.FeatureEnvy)], findings);
+    }
+
+    [Fact]
+    public void LocalDeclaratorInitializerIsNotItsOwnUnit()
+    {
+        string source = analysis.Method("var a = o.Total; var b = o.Tax + o.Total;");
+
+        var findings = analysis.Scan(source);
+
+        Assert.Equal(analysis.Locate(source, "o.Total", SmellKind.FeatureEnvy), analysis.SingleOf(findings, SmellKind.FeatureEnvy));
+    }
+
+    //TODO: Code Smell -- Duplicate Code [LOW]: the assertions below (Assert.Equal(0, CountOf...) here and in SameTypeReceiverIsNotEnvied; bare SingleOf in DifferentTypeReceiverIsStillEnvied) repeat the patterns already flagged at lines 64 and 85; same AssertNoFindings/AssertSingleFindingAt helper fix. LOC estimate: ~0 (covered by the helpers above).
+    [Fact]
+    public void SameTypeReceiverIsNotEnvied()
+    {
+        string source = """
+            public class Target
+            {
+                public int Total;
+                public int Tax;
+                public int CompareTo(Target? other) => other.Total + other.Tax;
+            }
+            """;
+
+        var findings = analysis.Scan(source);
+
+        Assert.Equal(0, analysis.CountOf(findings, SmellKind.FeatureEnvy));
+    }
+
+    [Fact]
+    public void DifferentTypeReceiverIsStillEnvied()
+    {
+        string source = """
+            public class Other
+            {
+                public int Total;
+                public int Tax;
+            }
+            public class Target
+            {
+                public int Total;
+                public int Tax;
+                public int CompareTo(Other? other) => other.Total + other.Tax;
+            }
+            """;
+
+        var findings = analysis.Scan(source);
+
+        analysis.SingleOf(findings, SmellKind.FeatureEnvy);
     }
 
     [Fact]

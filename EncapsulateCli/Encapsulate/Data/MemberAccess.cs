@@ -38,6 +38,11 @@ public abstract class MemberAccess(IOperation operation)
     /// <summary>The domain-side view of this access: only the zero-based receiver start position.</summary>
     public ReceiverAccess ToReceiverAccess() => new(Start.Line, Start.Character);
 
+    public ITypeSymbol? ReceiverType => Member.Instance?.Type;
+
+    /// <summary>Whether this access counts before same-type filtering: countable and not on a tuple receiver (tuple receivers are never reported).</summary>
+    public bool IsCountableNonTuple => IsCountable && ReceiverType?.IsTupleType != true;
+
     //TODO: Code Smell -- Speculative Generality [MEDIUM]: MemberAccess.Line and Column (lines 41-43) have no callers; remove both. LOC estimate: ~4.
     public int Line => Start.Line + 1;
 

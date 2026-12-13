@@ -4,6 +4,16 @@ Plan/design/implement/test `encapsulate`: a zero-config .NET 10 C# console app. 
 
 ---
 
+# High-Level Plan: smell-detection fixes (Encapsulate CLI)
+
+Full plan: `Docs/_Current/plan.md`. Summary:
+1. Item 3 (TDD first): `CodeUnit.IsAnalysisUnit` adds `VariableDeclaratorSyntax => false`; repro `ScanMethod("var a = o.Total; var b = o.Tax + o.Total;")` expects 1 Feature Envy.
+2. Item 1: `MemberAccess.ReceiverType`; containing type resolved once per `CodeUnit`; Feature Envy grouping drops same-type receivers (`SymbolEqualityComparer.Default`). PO unchanged.
+3. Item 2: tuple receivers (`IsTupleType`) excluded from Feature Envy and Primitive Obsession; update FeatureEnvyRuleTests tuple case to 0; add PO tuple test; README Rules.
+4. Verify: `dotnet build` and `dotnet test` on `Encapsulate.slnx`; dogfood shows zero findings for `Domain/SmellFinding.cs`.
+
+---
+
 # High-Level Plan: `encapsulate` smell detector (revised)
 
 **Status: PLAN ONLY.** No code, no git writes, no files outside the workspace. Writes are limited to `Docs/_Current/`.

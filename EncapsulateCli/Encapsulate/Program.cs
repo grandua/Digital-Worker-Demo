@@ -11,6 +11,7 @@ public sealed class Program
     public static int Main(string[] args) =>
         new Program().Run(args, Console.Out, Console.Error);
 
+    //TODO: Code Smell -- Comment Clarity [LOW]: comment cites "plan P7-a" instead of describing the composition-root responsibility. LOC estimate: ~2.
     // The composition root keeps only the usage check (a decision on raw CLI input), console writes and the exit code;
     // root resolution and the existence check live on SourceTree (plan P7-a).
     public int Run(IReadOnlyList<string> args, TextWriter output, TextWriter error)

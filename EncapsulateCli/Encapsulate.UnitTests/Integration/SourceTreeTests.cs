@@ -5,14 +5,16 @@ namespace Encapsulate.UnitTests.Integration;
 
 public sealed class SourceTreeTests : TempDirectoryTests
 {
+    //TODO: Code Smell -- Duplicate Code [MEDIUM]: Write is a one-line wrapper over the base WriteFile helper (TempDirectoryTests); call WriteFile directly or keep one helper. LOC estimate: ~4.
     private void Write(string relativePath, string text = "class X { }") =>
         WriteFile(relativePath, text);
 
+    //TODO: Code Smell -- Long Method [MEDIUM]: ScansDirectoriesRecursively... spans 14 lines (11-25) with 7 fixture writes and the assertion; move the fixture setup into a helper. LOC estimate: ~6.
     [Fact]
     public void ScansDirectoriesRecursivelyIncludingHiddenBinAndObjAndCaseInsensitiveExtensions()
     {
         Write("A.cs");
-        Write("A.CS");
+        Write("B.CS");
         Write("sub/B.cs");
         Write(".hidden/C.cs");
         Write("bin/D.cs");
@@ -21,7 +23,7 @@ public sealed class SourceTreeTests : TempDirectoryTests
 
         var headers = new SourceTree(Root).ReadSources().Select(source => source.HeaderPath).Order(StringComparer.Ordinal);
 
-        Assert.Equal([".hidden/C.cs", "A.CS", "A.cs", "bin/D.cs", "obj/E.cs", "sub/B.cs"], headers);
+        Assert.Equal([".hidden/C.cs", "A.cs", "B.CS", "bin/D.cs", "obj/E.cs", "sub/B.cs"], headers);
     }
 
     [Fact]

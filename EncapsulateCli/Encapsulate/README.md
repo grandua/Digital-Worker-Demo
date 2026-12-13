@@ -64,7 +64,7 @@ dotnet test Encapsulate.slnx
 Run it from source:
 
 ```
-dotnet run --project Encapsulate -- <path>
+dotnet run --project EncapsulateCli/Encapsulate -- <path>
 ```
 
 The project targets `net10.0` and depends on `Microsoft.CodeAnalysis.CSharp` 5.9.0.

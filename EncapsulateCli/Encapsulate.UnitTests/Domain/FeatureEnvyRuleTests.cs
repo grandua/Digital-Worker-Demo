@@ -37,6 +37,7 @@ public class FeatureEnvyRuleTests
         Assert.Equal(expected, analysis.CountOf(findings, SmellKind.FeatureEnvy));
     }
 
+    //TODO: Code Smell -- Long Method [HIGH]: EscapedMethodNamedNameofDoesNotSuppressAccesses spans 21 lines (41-61); 13 of them are an embedded raw-string fixture, the test code itself is 6 lines. Move the fixture to a helper/constant to meet the threshold. LOC estimate: ~6.
     [Fact]
     public void EscapedMethodNamedNameofDoesNotSuppressAccesses()
     {
@@ -60,6 +61,7 @@ public class FeatureEnvyRuleTests
         analysis.SingleOf(findings, SmellKind.PrimitiveObsession);
     }
 
+    //TODO: Code Smell -- Duplicate Code [HIGH]: the assertion `Assert.Equal([analysis.Locate(source, "...", kind)], findings)` repeats in 4 tests here (lines 70, 80, 98, 181) and 5 in PrimitiveObsessionRuleTests.cs. Extract one AssertSingleFindingAt helper in Support/Analysis.cs. LOC estimate: ~10.
     [Fact]
     public void ReportsFirstReceiverAccessPosition()
     {
@@ -80,6 +82,7 @@ public class FeatureEnvyRuleTests
         Assert.Equal([analysis.Locate(source, "o.B.Total", SmellKind.FeatureEnvy)], findings);
     }
 
+    //TODO: Code Smell -- Duplicate Code [HIGH]: `Assert.Equal(0, analysis.CountOf(findings, SmellKind.X))` repeats 9 times across FeatureEnvyRuleTests and PrimitiveObsessionRuleTests/AnalysisUnitTests (here lines 88, 118, 160, 169). Extract AssertNoFindings(findings, kind) in Support/Analysis.cs. LOC estimate: ~8.
     [Fact]
     public void NestedConditionalReceiversKeepTheirRootExpression()
     {
@@ -160,6 +163,7 @@ public class FeatureEnvyRuleTests
         Assert.Equal(0, analysis.CountOf(findings, SmellKind.FeatureEnvy));
     }
 
+    //TODO: Code Smell -- Comment Clarity [LOW]: the characterization comment cites "refactoring plan P1-a" instead of the behavior it pins. LOC estimate: ~1.
     // Characterization (refactoring plan P1-a): a nameof access and a conditional access must not share a receiver key.
     [Fact]
     public void NameofAccessDoesNotMergeIntoAConditionalReceiverKey()
@@ -170,6 +174,7 @@ public class FeatureEnvyRuleTests
         Assert.Equal(0, analysis.CountOf(findings, SmellKind.PrimitiveObsession));
     }
 
+    //TODO: Code Smell -- Comment Clarity [LOW]: the characterization comment cites "refactoring plan P1-a" instead of the behavior it pins. LOC estimate: ~1.
     // Characterization (refactoring plan P1-a): a parenthesized conditional receiver groups under its own key and reports at the inner conditional access start.
     [Fact]
     public void ParenthesizedConditionalReceiverGroupsAndReportsAtTheConditionalAccessStart()

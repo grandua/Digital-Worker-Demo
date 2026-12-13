@@ -1,5 +1,24 @@
 # Framework Design Checklist Result: encapsulate
 
+## Relocation Audit (2026-12-13)
+
+Session: e46fe2e455b548278e81a77d07d48c61. Scope: unstaged moves into
+EncapsulateCli, solution paths, README invocation, and SourceTreeTests fixture
+names/expected paths only. Profile: all relevant sections. Canonical source:
+docs://framework-design-guidelines (read-only). Historical reviews below are
+not findings against this relocation.
+
+No checklist sections contain applicable API-design changes. Every guideline
+item is [N/A]: project relocation and two filename literals introduce no types,
+members, identifiers, contracts, extensibility, exception behavior, collection
+APIs, or disposal changes. The existing StringComparer.Ordinal assertion is
+preserved. Section-level outcomes: 0 passed, 0 failed, 0 uncertain, 7 N/A.
+No non-passing or uncertain in-scope symbols and no TODO comments required.
+
+Verification: dotnet test Encapsulate.slnx --no-restore passed 127/127.
+Coverage collection was attempted but the XPlat Code Coverage collector is
+not installed. No production statements or branches changed.
+
 ## Fix Round Update (2026-11-10)
 
 Resolution of the audit follow-ups below (see issues.md "Fix Round"):

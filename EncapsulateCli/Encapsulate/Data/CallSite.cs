@@ -24,7 +24,7 @@ public sealed class CallSite(IEnumerable<IArgumentOperation> arguments)
         .Where(IsSeparateArgument)
         .SelectMany(ValuesOf)
         .Select(value => new Counted(this, Unwrap(value), value))
-        .Where(counted => counted.Access.IsCountable);
+        .Where(counted => counted.Access.IsCountableNonTuple);
 
     //TODO: Code Smell -- Feature Envy [HIGH]: ToFinding makes 4 external calls (group.MinBy, Counted.Start x2, SmellFinding.At) and no internal call. Also Duplicate Code [MEDIUM, 2 occurrences]: same earliest-position-to-finding logic as Receiver.CreateFinding (Receiver.cs:27). LOC estimate: ~8.
     private SmellFinding ToFinding(IGrouping<string, Counted> group, string path)

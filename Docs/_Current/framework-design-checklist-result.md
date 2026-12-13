@@ -93,3 +93,47 @@ Profile: `all` (every section relevant to in-scope code). Scope: all types under
 - Uncertain: 0
 - Violated (recorded, not fixed): 7 (`[~]`: sealing x2, argument validation, catch scope, array parameter, noun-named private methods, underscore-hint conflict)
 - N/A: 6 (no enums, no interfaces, no extension methods, no nested types, no overloads, no disposable members)
+
+## Smell-Detection-Fixes Review (2026-12-13, audit mode)
+
+Session: f2e0723c3ef8491897852b66094649dd. Scope: unstaged diff, changed production code only —
+Encapsulate/Data/MemberAccess.cs (ReceiverType, IsTupleReceiver, IsCountableNonTuple),
+Encapsulate/Data/CodeUnit.cs (IsAnalysisUnit VariableDeclarator arm, ContainingType, IsOnType,
+EnviedAccessFindings), Encapsulate/Data/CallSite.cs (CountedArguments tuple filter). Tests reviewed
+for quality separately, not checklist scope. Profile: all. Canonical source: docs://framework-design-guidelines (read-only).
+
+### Naming Guidelines
+- [x] General (no underscores, no abbreviations): new members ReceiverType, IsTupleReceiver, IsCountableNonTuple, IsOnType, CodeUnit.ContainingType — all spelled out.
+- [x] Names of Methods: IsOnType is a named predicate; IsCountableNonTuple reads as a question.
+- [x] Names of Properties: ReceiverType/ContainingType noun phrases; IsTupleReceiver/IsCountableNonTuple affirmative Is-prefixed booleans.
+- [N/A] Classes/Interfaces, Common Types, Enums: no new types, interfaces, or enums.
+
+### Type Design Guidelines
+- [N/A] Class vs struct, abstract/static/interface/struct/enum design: 0 new classes; MemberAccess/CodeUnit/CallSite kinds unchanged.
+- [x] Nested types: Counted (CallSite) remains private nested; no new nested types.
+
+### Member Design Guidelines
+- [x] Property Design (get-only, no setter): all five new members are get-only expression-bodied properties.
+- [x] Property getters must not throw: ReceiverType => Member.Instance?.Type — the Member cast cannot throw in any reachable path: CodeUnit.EnviedAccessFindings receives only member-reference accesses (AccessCollector), and CallSite.CountedArguments short-circuits IsCountableNonTuple on IsCountable, which returns false for non-member operations without touching Member.
+- [x] Parameter Design: no out/ref, no bool parameters; EnviedAccessFindings has 3 parameters (within the ≤3 rule).
+- [N/A] Overloading, constructors, fields, extension methods: none added.
+
+### Designing for Extensibility
+- [x] Sealing: no new sealed classes; no protected/virtual members added to sealed types; MemberAccess remains unsealed abstract (pre-existing).
+- [N/A] Protected members, abstractions, base classes: none added.
+
+### Exception Guidelines
+- [x] No error-code returns, no new throwing/catching; ConditionalOf's InvalidOperationException is pre-existing and unchanged.
+
+### Usage Guidelines (collections)
+- [x] Collection returns: EnviedAccessFindings/CountedArguments return IEnumerable pipelines; SingleOperation returns [] (never null).
+
+### Common Design Patterns
+- [N/A] Dispose pattern: no disposable members introduced.
+
+### Summary counts (this review)
+- Passed (summarized): 14
+- Failed: 0
+- Uncertain: 0
+- Violated: 0
+- N/A: 9

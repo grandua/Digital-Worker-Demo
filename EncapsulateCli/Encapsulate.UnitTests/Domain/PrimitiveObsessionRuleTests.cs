@@ -44,11 +44,29 @@ public class PrimitiveObsessionRuleTests
     [InlineData("var q = new Order(o.Total, o.Tax);", 1)]
     [InlineData("var q = new Order(o.Total, p.Total);", 0)]
     [InlineData("Util.Take(nameof(o.Total), nameof(o.Tax));", 0)]
+    [InlineData("var t = (1, 2); Util.Take(t.Item1, t.Item2);", 0)]
     public void CountsSeparateArgumentsSharingAReceiver(string body, int expected)
     {
         var findings = analysis.ScanMethod(body);
 
         Assert.Equal(expected, analysis.CountOf(findings, SmellKind.PrimitiveObsession));
+    }
+
+    [Fact]
+    public void SameTypeReceiverArgumentsStillCountForPrimitiveObsession()
+    {
+        string source = """
+            public class Target
+            {
+                public int Total;
+                public int Tax;
+                public int CompareTo(Target? other) => Util.Take(other.Total, other.Tax);
+            }
+            """;
+
+        var findings = analysis.Scan(source);
+
+        analysis.SingleOf(findings, SmellKind.PrimitiveObsession);
     }
 
     [Fact]

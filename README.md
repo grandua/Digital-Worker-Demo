@@ -50,6 +50,17 @@ Clean Architecture, Domain/DataAccess/Presentation layers, Data Access with Enti
 
 The ASP.NET Core application and its xUnit tests are under [`UrlShortener/`](UrlShortener/). Open [`UrlShortener/UrlShortener.slnx`](UrlShortener/UrlShortener.slnx) to inspect or verify it.
 
+### Encapsulate CLI
+
+A zero-configuration .NET 10 console tool that reports **Feature Envy** and **Primitive Obsession** smells in C# code: given a directory (recursive) or a single file, it prints a per-file report of findings with 1-based positions.
+
+The CLI was implemented by the DigitalWorker Agent **in a single shot and worked right away**. Total follow-up was limited to:
+
+- **One defect-fix card** ([PR #33](https://github.com/grandua/Digital-Worker-Demo/pull/33)), prompted by running Encapsulate on its own code (dogfooding): accesses on a receiver of the *same type* as the containing class — for example `other.Line` inside `SmellFinding.CompareTo(SmellFinding? other)` — were incorrectly reported as Feature Envy, even though they are self-type accesses on par with `this`. The same card also applied one deliberate rule refinement decided during review (tuple receivers such as `t.Item1` are never reported by either rule) and a one-line spec-conformance fix (local variable initializers no longer count as separate analysis units). For transparency: these issues were found by our developer during AI-assisted end-to-end testing, and the fix card itself was resolved by the DigitalWorker Agent in one shot.
+- **One minor structural cleanup** ([PR #31](https://github.com/grandua/Digital-Worker-Demo/pull/31)): the `Encapsulate/` and `Encapsulate.UnitTests/` folders were moved into a shared `EncapsulateCli/` root folder — necessary only because this repo hosts multiple demo applications — plus one integration-test fix for a file-system-casing-dependent test (`A.cs` and `A.CS` cannot both exist on case-insensitive file systems).
+
+Verify with `dotnet build Encapsulate.slnx` and `dotnet test Encapsulate.slnx`. See [`EncapsulateCli/Encapsulate/README.md`](EncapsulateCli/Encapsulate/README.md) for usage and detection rules.
+
 ### Inspect the full proof chain
 
 - **Public Trello board (input):** [View Demo Board](https://trello.com/invite/b/6a03d01d53cf7bb95f8325dd/ATTI3f3561b96a9f5663247cbafaa06b71b7DBE19FF1/digital-worker-demo)

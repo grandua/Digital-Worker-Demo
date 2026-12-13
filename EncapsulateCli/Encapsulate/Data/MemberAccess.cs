@@ -38,6 +38,7 @@ public abstract class MemberAccess(IOperation operation)
     /// <summary>The domain-side view of this access: only the zero-based receiver start position.</summary>
     public ReceiverAccess ToReceiverAccess() => new(Start.Line, Start.Character);
 
+    //TODO: Code Smell -- Speculative Generality [MEDIUM]: MemberAccess.Line and Column (lines 41-43) have no callers; remove both. LOC estimate: ~4.
     public int Line => Start.Line + 1;
 
     public int Column => Start.Character + 1;
@@ -46,6 +47,8 @@ public abstract class MemberAccess(IOperation operation)
 
     protected IMemberReferenceOperation Member => (IMemberReferenceOperation)operation;
 
+    //TODO: Code Smell -- Message Chain [MEDIUM]: `ReceiverStart.GetLocation().GetLineSpan().StartLinePosition` is a 3-dot chain (same chain in CallSite.cs:100). Introduce a SyntaxNode extension for the start position. LOC estimate: ~4.
+    //TODO: Code Smell -- Feature Envy [HIGH]: Start makes 3 external Roslyn calls and no internal call beyond ReceiverStart. Same fix as the chain above. LOC estimate: ~4.
     // The GetLocation().GetLineSpan().StartLinePosition chain is the canonical Roslyn position idiom (M-8 decision:
     // accepted); a helper would only wrap this framework call, used twice with no logic between the links.
     private LinePosition Start => ReceiverStart.GetLocation().GetLineSpan().StartLinePosition;
@@ -63,10 +66,12 @@ public abstract class MemberAccess(IOperation operation)
 
     internal IOperation Source => operation;
 
+    //TODO: Code Smell -- Comment Clarity [LOW]: comments cite internal plan IDs (M-8, P3-a, P6-c) instead of stating intent; reword so the comment stands alone. LOC estimate: ~6.
     // The operation-level walks are kept on purpose: a syntax-ancestor ConditionalAccessExpressionSyntax lookup was
     // attempted for P3-a and reverted (Roslyn nests IConditionalAccessOperations without mirroring the nesting in
     // ConditionalAccessExpressionSyntax spans, so the syntax ancestor differs from the operation ancestor), and a
     // syntax-level nameof test would misclassify bare verbatim `@nameof` user methods.
+    //TODO: Code Smell -- Long Method [MEDIUM]: IsInsideNameOf spans 11 lines (70-80). A LINQ-free ancestor walk; could be a single `Member.Ancestors().OfType<INameOfOperation>().Any()`-style helper. LOC estimate: ~5.
     private bool IsInsideNameOf
     {
         get
@@ -86,6 +91,7 @@ public abstract class MemberAccess(IOperation operation)
         _ => false,
     };
 
+    //TODO: Code Smell -- Naming [MEDIUM]: ConditionalOf returns the enclosing conditional access (an ancestor walk), so the name hides the behavior; rename to EnclosingConditionalAccess. Also Repeated Discriminator [HIGH]: `IConditionalAccessOperation` type is read in For (MemberAccess.cs:21), here, and CallSite.Unwrap (CallSite.cs:86). LOC estimate: ~6.
     /// <summary>The conditional access operation enclosing <paramref name="owner"/>'s expression.</summary>
     protected IConditionalAccessOperation ConditionalOf(IOperation owner)
     {
@@ -97,6 +103,7 @@ public abstract class MemberAccess(IOperation operation)
         return (IConditionalAccessOperation)current;
     }
 
+    //TODO: Code Smell -- Long Method [MEDIUM]: NormalizedTextOf spans 11 lines (102-112) and carries a parenthesis-unwrap and a nested switch; split the switch arms into helpers. LOC estimate: ~6.
     // NormalizedTextOf and TokenTextOf stay here on purpose (plan P6-c): Roslyn has no public parenthesis-walking
     // API, a static syntax utility class is banned by the audit's static rule, and MemberAccess is their only Data-layer caller.
     protected string NormalizedTextOf(SyntaxNode node)

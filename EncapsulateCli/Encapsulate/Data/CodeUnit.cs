@@ -33,6 +33,7 @@ public sealed class CodeUnit(SemanticModel model, SyntaxNode scope)
         _ => InitializerExpression(scope) is not null,
     };
 
+    //TODO: Code Smell -- Long Method [MEDIUM]: CollectFindings spans 12 lines (36-47) and mixes operation collection with finding assembly. LOC estimate: ~6.
     public IReadOnlyList<SmellFinding> CollectFindings()
     {
         string path = scope.SyntaxTree.FilePath;

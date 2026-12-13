@@ -24,6 +24,7 @@ public class AnalysisUnitTests
         analysis.SingleOf(findings, SmellKind.PrimitiveObsession);
     }
 
+    //TODO: Code Smell -- Long Method [MEDIUM]: EventFieldInitializerReportsFeatureEnvyAndPrimitiveObsessionForSameReceiver spans 16 lines (28-43) with its fixture literal. LOC estimate: ~4.
     [Fact]
     public void EventFieldInitializerReportsFeatureEnvyAndPrimitiveObsessionForSameReceiver()
     {

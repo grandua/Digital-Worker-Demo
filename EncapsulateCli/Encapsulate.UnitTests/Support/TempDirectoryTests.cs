@@ -1,5 +1,6 @@
 namespace Encapsulate.UnitTests.Support;
 
+//TODO: Code Smell -- Naming [MEDIUM]: TempDirectoryTests is an abstract fixture base, not a test class, but its name ends in "Tests" and reads like a test suite. Rename (e.g. TempDirectoryFixture). LOC estimate: ~6 (rename in SourceTreeTests.cs and ProgramTests.cs too).
 /// <summary>Test fixture owning a fresh temporary directory that is removed on disposal.</summary>
 public abstract class TempDirectoryTests : IDisposable
 {

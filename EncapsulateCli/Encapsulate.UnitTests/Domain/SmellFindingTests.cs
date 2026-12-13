@@ -4,6 +4,7 @@ namespace Encapsulate.UnitTests.Domain;
 
 public class SmellFindingTests
 {
+    //TODO: Code Smell -- Long Method [HIGH]: OrdersByPathThenLineThenColumnThenKind spans 23 lines (8-30) with two literal arrays of findings; split the expected list into a helper or a constant. LOC estimate: ~8.
     [Fact]
     public void OrdersByPathThenLineThenColumnThenKind()
     {

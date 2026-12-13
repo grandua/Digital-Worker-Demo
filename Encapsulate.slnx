@@ -1,4 +1,4 @@
 <Solution>
-  <Project Path="Encapsulate/Encapsulate.csproj" />
-  <Project Path="Encapsulate.UnitTests/Encapsulate.UnitTests.csproj" />
+  <Project Path="EncapsulateCli/Encapsulate/Encapsulate.csproj" />
+  <Project Path="EncapsulateCli/Encapsulate.UnitTests/Encapsulate.UnitTests.csproj" />
 </Solution>

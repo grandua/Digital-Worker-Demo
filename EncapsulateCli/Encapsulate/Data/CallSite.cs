@@ -26,6 +26,7 @@ public sealed class CallSite(IEnumerable<IArgumentOperation> arguments)
         .Select(value => new Counted(this, Unwrap(value), value))
         .Where(counted => counted.Access.IsCountable);
 
+    //TODO: Code Smell -- Feature Envy [HIGH]: ToFinding makes 4 external calls (group.MinBy, Counted.Start x2, SmellFinding.At) and no internal call. Also Duplicate Code [MEDIUM, 2 occurrences]: same earliest-position-to-finding logic as Receiver.CreateFinding (Receiver.cs:27). LOC estimate: ~8.
     private SmellFinding ToFinding(IGrouping<string, Counted> group, string path)
     {
         Counted first = group.MinBy(counted => counted.Start)!;
@@ -49,10 +50,12 @@ public sealed class CallSite(IEnumerable<IArgumentOperation> arguments)
     private bool IsWrittenArgument(SyntaxNode syntax) =>
         IsWrittenOrAncestorArgument(OutermostParenthesisOrSelf(syntax));
 
+    //TODO: Code Smell -- Naming [MEDIUM]: IsWrittenOrAncestorArgument checks "outermost is ArgumentSyntax or its parent is ArgumentSyntax"; the name does not say so. Rename (e.g. IsDirectArgumentNode). LOC estimate: ~3.
     /// <summary>Whether the outermost node is itself an argument or sits directly inside one.</summary>
     private bool IsWrittenOrAncestorArgument(SyntaxNode outermost) =>
         outermost is ArgumentSyntax || outermost.Parent is ArgumentSyntax;
 
+    //TODO: Code Smell -- Duplicate Code [MEDIUM, 2 occurrences]: OutermostParenthesisOrSelf repeats the parenthesis-peeling loop of MemberAccess.UnwrapParentheses (MemberAccess.cs:115); and it never reads `this` (Feature Envy on SyntaxNode), so it belongs in one shared SyntaxNode extension. LOC estimate: ~8.
     /// <summary>The outermost parenthesis around <paramref name="node"/>, or the node itself when it has none.</summary>
     private SyntaxNode OutermostParenthesisOrSelf(SyntaxNode node)
     {
@@ -76,6 +79,8 @@ public sealed class CallSite(IEnumerable<IArgumentOperation> arguments)
         _ => [value],
     };
 
+    //TODO: Code Smell -- Duplicate Switch [HIGH]: the IConditionalAccessOperation type test is read here (line 86) and in MemberAccess.For and MemberAccess.ConditionalOf (3 methods); the sites choose different outcomes. Keep under review: record in the plan table. LOC estimate: not estimated.
+    //TODO: Code Smell -- Comment Clarity [LOW]: the comment cites "plan P6-c / M-3 decision" for the Unwrap switch; state why one switch is kept. LOC estimate: ~2.
     // Unwrap stays a single 4-arm switch on purpose (plan P6-c / M-3 decision): it is the one operation-level
     // wrapper-peeling point (P2-b kept it as such — Roslyn has no public equivalent), its arms are disjoint wrap
     // kinds, and further extraction would only relocate the same three branches.
@@ -97,6 +102,7 @@ public sealed class CallSite(IEnumerable<IArgumentOperation> arguments)
 
         private readonly CallSite owner = site;
 
+        //TODO: Code Smell -- Feature Envy [HIGH]: Counted.Start and Origin reach into the syntax tree (Origin calls owner.OutermostParenthesisOrSelf; Start chains GetLocation().GetLineSpan().StartLinePosition). Also Message Chain [MEDIUM] (3 dots, same as MemberAccess.cs:51). LOC estimate: ~6.
         public LinePosition Start => Origin.GetLocation().GetLineSpan().StartLinePosition;
 
         private SyntaxNode Origin => owner.OutermostParenthesisOrSelf(value.Syntax);

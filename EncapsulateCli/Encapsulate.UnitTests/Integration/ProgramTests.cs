@@ -93,6 +93,8 @@ public sealed class ProgramTests : TempDirectoryTests
         Assert.Empty(result.Error);
     }
 
+    //TODO: Code Smell -- Long Method [MEDIUM]: OutputUsesInvariantLineFeedsEvenForCrlfWriters spans 13 lines (97-109); the writer setup can move into the shared Run helper. LOC estimate: ~6.
+    //TODO: Code Smell -- Duplicate Code [HIGH]: the expected output literal "Smelly.cs:\n  Feature Envy (6, 17)\n" (and the "dirty/" variant) repeats in 3 tests (lines 29, 41, 107). Extract one constant. LOC estimate: ~6.
     [Fact]
     public void OutputUsesInvariantLineFeedsEvenForCrlfWriters()
     {

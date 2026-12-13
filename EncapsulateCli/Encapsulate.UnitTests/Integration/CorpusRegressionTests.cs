@@ -3,6 +3,7 @@ using Encapsulate.Domain;
 
 namespace Encapsulate.UnitTests.Integration;
 
+//TODO: Code Smell -- Comment Clarity [LOW]: the summary cites "plan §6 corpus"; say which corpus directories are scanned and why. LOC estimate: ~1.
 /// <summary>Regression over real repository sources (plan §6 corpus). Reads files; no mocks.</summary>
 //TODO: Framework Design -- Sealing: test fixture is sealed without a documented reason; decide project-wide (same convention as all production types).
 public sealed class CorpusRegressionTests
@@ -17,6 +18,7 @@ public sealed class CorpusRegressionTests
     private IReadOnlyList<SmellFinding> ScanDirectory(string relativeDirectory) =>
         new Codebase(new SourceTree(Path.Combine(repositoryRoot, relativeDirectory)).ReadSources()).FindSmells();
 
+    //TODO: Code Smell -- Long Method [MEDIUM]: LinkEndpointsReportsOneFeatureEnvyAndOnePrimitiveObsessionLine spans 14 lines (21-34) including the expected-value list; move the expectation into a named constant or helper. LOC estimate: ~5.
     [Fact]
     public void LinkEndpointsReportsOneFeatureEnvyAndOnePrimitiveObsessionLine()
     {

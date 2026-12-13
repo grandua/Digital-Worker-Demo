@@ -24,6 +24,7 @@ public sealed class SourceTree(string root)
             .OfType<SourceFile>()
             .ToList();
 
+    //TODO: Code Smell -- Long Method [MEDIUM]: TryRead spans 11 lines (27-37); the try/catch and the SourceFile construction can be split. LOC estimate: ~5.
     private SourceFile? TryRead(string path)
     {
         try
@@ -45,6 +46,7 @@ public sealed class SourceTree(string root)
     private bool IsCSharpFile(string path) =>
         Path.GetExtension(path).Equals(".cs", StringComparison.OrdinalIgnoreCase);
 
+    //TODO: Code Smell -- Comment Clarity [LOW]: comment cites "plan R9" instead of the reason hidden entries are kept. LOC estimate: ~1.
     // Hidden and system entries are kept (plan R9); only reparse points (symlinks) are skipped.
     private EnumerationOptions DiscoveryOptions => new()
     {

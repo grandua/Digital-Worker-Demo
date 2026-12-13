@@ -59,6 +59,7 @@ public class PrimitiveObsessionRuleTests
         Assert.Equal(0, analysis.CountOf(findings, SmellKind.PrimitiveObsession));
     }
 
+    //TODO: Code Smell -- Duplicate Code [HIGH]: `Assert.Equal(analysis.Locate(source, "...", kind), analysis.SingleOf(findings, kind))` repeats in this file (lines 69, 79, 89, 99, 153) and `Assert.Equal(0, analysis.CountOf(...))` at lines 59, 135, 143; same helper fix as FeatureEnvyRuleTests.cs:63. LOC estimate: ~10 (shared with FeatureEnvyRuleTests).
     [Fact]
     public void ConditionalArgumentsReportAtTheRootStart()
     {
@@ -99,6 +100,7 @@ public class PrimitiveObsessionRuleTests
         Assert.Equal(analysis.Locate(source, "(o.Total)", SmellKind.PrimitiveObsession), analysis.SingleOf(findings, SmellKind.PrimitiveObsession));
     }
 
+    //TODO: Code Smell -- Long Method [MEDIUM]: ConstructorInitializerCallsAreSites spans 14 lines (103-116) including the source literal; move the fixture into a constant. LOC estimate: ~4.
     [Fact]
     public void ConstructorInitializerCallsAreSites()
     {

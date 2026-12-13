@@ -117,6 +117,103 @@ Explicit go-ahead on this plan (C1-C4). Then implementation: tests first (red), 
 
 # User Prompt
 
+Reorganize the Encapsulate CLI folders in the current repository (working directory is a git worktree of the Digital-Worker-Demo repo):
+1. Move the existing `Encapsulate` project folder and the existing `Encapsulate.UnitTests` project folder into a new common subfolder named `EncapsulateCli`. Final layout:
+   - `EncapsulateCli/Encapsulate/Encapsulate.csproj`
+   - `EncapsulateCli/Encapsulate.UnitTests/Encapsulate.UnitTests.csproj`
+2. Update `Encapsulate.slnx` project paths accordingly.
+3. Verify `Encapsulate.UnitTests.csproj` still resolves its `ProjectReference` to `..\Encapsulate\Encapsulate.csproj` after the move (both projects move together, so it should).
+4. Do not change C# namespaces; SDK-style projects use RootNamespace, so namespaces stay `Encapsulate` and `Encapsulate.UnitTests`.
+5. Remove stale bin/obj artifacts before rebuilding.
+6. Fix the failing test `Encapsulate.UnitTests.Integration.SourceTreeTests.ScansDirectoriesRecursivelyIncludingHiddenBinAndObjAndCaseInsensitiveExtensions` in `EncapsulateCli/Encapsulate.UnitTests/Integration/SourceTreeTests.cs`. Root cause: the test writes `A.cs` and `A.CS` in the same directory, which collide on case-insensitive file systems. Fix by renaming fixture files so the two C# files have distinct base names (e.g. `A.cs` and `B.CS`) and updating the expected ordered list to: [".hidden/C.cs", "A.cs", "B.CS", "bin/D.cs", "obj/E.cs", "sub/B.cs"]. Do NOT make path assertions case-insensitive (SourceTree sorts with StringComparer.Ordinal and returns exact relative paths; the case-insensitive behavior tested is extension matching).
+Verification: dotnet restore Encapsulate.slnx; dotnet test Encapsulate.slnx --filter ScansDirectoriesRecursivelyIncludingHiddenBinAndObjAndCaseInsensitiveExtensions; then dotnet test Encapsulate.slnx.
+
+# High-Level [****]: Encapsulate CLI folder reorganization + SourceTree fixture fix
+
+## 0. Assessment
+
+Simple, mechanical task. No new classes, no new state, no new associations, no new methods. The Lazy Class and CRC-card branches are not triggered. Full `/plan-and-design` is NOT required. RDM/PEAA impact: none (production code and namespaces unchanged; the only code edit is a test fixture).
+
+Host check for the test fix: the behavior under test (extension matching, ordinal path ordering) already lives in `SourceTree`; the defect is in the test fixture (two files differing only by case in one directory), so no production host is changed.
+
+## 1. Target Layout
+
+```
+EncapsulateCli/
+  Encapsulate/Encapsulate.csproj
+  Encapsulate.UnitTests/Encapsulate.UnitTests.csproj
+    -> ProjectReference ..\Encapsulate\Encapsulate.csproj  (sibling relation preserved)
+Encapsulate.slnx  -> Path entries point to EncapsulateCli/... (repo root; keep the existing forward-slash style)
+```
+
+Sibling precedent: the repo already groups each product's projects under one product folder (`Calculator/`, `UrlShortener/`). `EncapsulateCli/` follows that layout. No new mechanism is introduced. `Digital-Worker-Demo.slnx` does not reference Encapsulate (verified), so it stays unchanged.
+
+## 2. Steps
+
+1. Delete all `bin/` and `obj/` directories under `Encapsulate/` and `Encapsulate.UnitTests/` **before** the move. They are git-ignored and untracked, and `git mv` moves only tracked files, so leftover `bin/`/`obj/` would keep the old folders alive and carry stale `project.assets.json` absolute paths. (None exist in this worktree right now, so this is a no-op guard.)
+2. `git mv Encapsulate EncapsulateCli/Encapsulate` and `git mv Encapsulate.UnitTests EncapsulateCli/Encapsulate.UnitTests` (history preserved; no commit). Afterwards confirm the old root `Encapsulate/` and `Encapsulate.UnitTests/` directories no longer exist (remove any empty leftovers).
+3. Update `Encapsulate.slnx` to `<Project Path="EncapsulateCli/Encapsulate/Encapsulate.csproj" />` and `<Project Path="EncapsulateCli/Encapsulate.UnitTests/Encapsulate.UnitTests.csproj" />`.
+4. Confirm `Encapsulate.UnitTests.csproj` `ProjectReference` still resolves to `..\Encapsulate\Encapsulate.csproj` (no edit expected).
+5. Do not touch `RootNamespace`/namespaces. (`Encapsulate.csproj` sets `RootNamespace=Encapsulate`; the test project uses the default, `Encapsulate.UnitTests`. Neither depends on the folder path.)
+6. Update `EncapsulateCli/Encapsulate/README.md` "Run it from source", which says "from the repository root": change `dotnet run --project Encapsulate -- <path>` to `dotnet run --project EncapsulateCli/Encapsulate -- <path>`. Otherwise the documented command breaks after the move. The `dotnet build/test Encapsulate.slnx` lines stay valid.
+7. Test fixture fix in `EncapsulateCli/Encapsulate.UnitTests/Integration/SourceTreeTests.cs`: change `Write("A.CS");` to `Write("B.CS");` so the two C# files in the root directory have distinct base names (`A.cs`, `B.CS`). Update the expected ordered list to `[".hidden/C.cs", "A.cs", "B.CS", "bin/D.cs", "obj/E.cs", "sub/B.cs"]`. Ordinal check: `.`(46) < `A`(65) < `B`(66) < `b`(98) < `o` < `s`. Path assertions stay case-sensitive/ordinal (the test's own `.Order(StringComparer.Ordinal)` is kept).
+8. Before running tests, confirm the folder layout is clean again: no stale `bin/`/`obj/` anywhere under `EncapsulateCli/`.
+9. Verify: `dotnet restore Encapsulate.slnx`; `dotnet test Encapsulate.slnx --filter ScansDirectoriesRecursivelyIncludingHiddenBinAndObjAndCaseInsensitiveExtensions`; then `dotnet test Encapsulate.slnx`.
+
+## 3. Assumptions
+
+- `Encapsulate.slnx` is at the repo root (verified).
+- The `ProjectReference` is a relative path between sibling projects, so it survives the move unchanged (verified).
+- `CorpusRegressionTests.FindRepositoryRoot` walks up from `AppContext.BaseDirectory` until it finds a directory containing `UrlShortener/`. It still finds the repo root from the deeper `EncapsulateCli/Encapsulate.UnitTests/bin/...` output, so no corpus-test edit is needed (verified by reading the code).
+- The test fails only because of the fixture name collision on case-insensitive file systems (Windows/macOS defaults). On this case-sensitive Linux container the original test may already pass, so "red" cannot be reproduced here. The fix is correct on both kinds of file system.
+- The fixture is written at test runtime by `Write(...)` (verified), so renaming means changing the file-name string.
+- No other tracked file references the old `Encapsulate/` or `Encapsulate.UnitTests/` paths apart from `Encapsulate.slnx` and the README line in step 6 (verified by grep; historical notes under `Docs/_Current/` are not updated).
+
+## 4. Decisions / Trade-offs
+
+- Rename the fixture rather than make path assertions case-insensitive: keeps `StringComparer.Ordinal` exact-path semantics explicit; the case-insensitive behavior under test is extension matching only.
+- `git mv` preserves history; no commit or push performed (per constraints).
+
+## 5. Scope
+
+- In: folder moves, slnx path updates, bin/obj cleanup, one test fixture fix, one README run-command path fix, restore/test verification.
+- Out: namespace changes, production code changes, case-insensitive path assertions, adding Encapsulate to `Digital-Worker-Demo.slnx`, rewriting historical `Docs/_Current` notes, git add/commit/push, PR creation.
+
+## 6. Acceptance Criteria
+
+- `EncapsulateCli/Encapsulate/Encapsulate.csproj` and `EncapsulateCli/Encapsulate.UnitTests/Encapsulate.UnitTests.csproj` exist; the old root `Encapsulate/` and `Encapsulate.UnitTests/` directories are gone (including any untracked leftovers).
+- `Encapsulate.slnx` references only the new paths.
+- No stale `bin/` or `obj/` left before rebuild.
+- `EncapsulateCli/Encapsulate/README.md` run command uses `EncapsulateCli/Encapsulate`.
+- `dotnet restore Encapsulate.slnx` succeeds.
+- `ScansDirectoriesRecursivelyIncludingHiddenBinAndObjAndCaseInsensitiveExtensions` passes.
+- `dotnet test Encapsulate.slnx` is fully green (including `CorpusRegressionTests`, which proves repo-root discovery still works from the deeper layout).
+
+## 7. Test Cases
+
+- `ScansDirectoriesRecursivelyIncludingHiddenBinAndObjAndCaseInsensitiveExtensions` (updated fixture and expected ordered list). Boundary/mutation coverage is kept. `B.CS` still kills a `MatchCasing.CaseInsensitive` -> case-sensitive mutant in `SourceTree` (it would be dropped). `notes.txt` stays the non-`.cs` negative. `.hidden/`, `bin/`, `obj/` and `sub/` still cover hidden-directory and recursion handling. `B.CS` and `sub/B.cs` share a base name in different directories, which is legal on every file system and also shows that the relative paths are distinct.
+- `CorpusRegressionTests` (unchanged) as the layout-move regression for repo-root discovery.
+- Full `Encapsulate.UnitTests` suite as the regression gate.
+- No new tests are needed. There is no production code change, so there is no new mutation surface.
+
+## Cross-Class Concepts Glossary
+
+No new or changed cross-class concepts. `Docs/cross-class-concepts-glossary.md` does not exist, so there is nothing to sync and nothing to create. The existing spine (Smell Scan: `Program` -> `SourceTree` -> `Codebase` -> `Report`) is unchanged.
+
+## Architecture / class-design check
+
+`Docs/architecture.md` is absent. There are no new classes, members, statics, singletons or DI registrations. Production code is untouched. The `/crc-cards` Anti-Procedural Checklist passes trivially: no new service/helper/manager types and no logic moved out of its host (`SourceTree` keeps discovery).
+
+## 8. Verdict
+
+Simple enough to implement from this high-level [****] alone; the full `/plan-and-design` workflow is NOT required.
+
+**Review (/review-high-level-plan): APPROVED for implementation with the amendments applied above.** The amendments are: bin/obj cleanup moved before `git mv` (ignored dirs would otherwise keep the old folders alive), an explicit check that the old folders are gone, the README `dotnet run --project` path fix, the verified corpus-test repo-root discovery, the note that red cannot be reproduced on case-sensitive Linux, the mutation/boundary rationale for the fixture, and the Glossary and architecture sections.
+
+---
+
+# User Prompt
+
 Fix a defect in the Calculator (SciCalc) project: after pressing `=` (e.g. entering `2 + 3` and pressing `=`), pressing a prefix function like `sin` produces an incomplete expression `sin(5` with no preview calculated, instead of applying the function to the previous answer and producing a valid complete calculated result (expected: `sin(5)` with a calculated preview). Tasks: (1) Add unit tests covering `sin` and other prefix functions after `=`; (2) Ensure the tests verify that the resulting expression is complete, produces a preview, and does not leave the calculator in an error or incomplete state; (3) Fix the defect in the Domain Calculator seed/continuation logic. Key locations: Calculator/Domain/SciCalc.Domain/Calculator.cs (SeedAnswer/AppendFunction/ContinuesFromAnswer), Calculator/Domain/SciCalc.Domain.UnitTests/ContinuationTests.cs currently encodes the buggy behavior at lines 68-78. Verify with `dotnet test Calculator/SciCalc.slnx` (fallback on Linux without MAUI workloads: `dotnet test Calculator/Domain/SciCalc.Domain.UnitTests/SciCalc.Domain.UnitTests.csproj`).
 
 # High-Level [****]: SciCalc — prefix function after `=` must seed a complete expression (`sin(5)`) with a live preview

@@ -6,6 +6,8 @@ using Encapsulate.Domain;
 namespace Encapsulate.Data;
 
 /// <summary>
+//TODO: Code Smell -- Comment Clarity [LOW]: the summary cites "plan R11" for the SDK implicit global usings; state the reason in words. LOC estimate: ~1.
+/// <summary>
 /// One compilation over all scanned sources (plus the SDK implicit global usings, plan R11).
 /// Each source tree contributes its analysis units; the findings are gathered unsorted.
 /// </summary>

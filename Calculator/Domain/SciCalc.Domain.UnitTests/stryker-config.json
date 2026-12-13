@@ -1,0 +1,7 @@
+{
+  "stryker-config": {
+    "mutate": ["**/*.cs"],
+    "reporters": ["cleartext", "html", "json"],
+    "concurrency": 4
+  }
+}

@@ -1,0 +1,43 @@
+name: Publish Encapsulate CLI to NuGet
+
+on:
+  workflow_dispatch:
+  release:
+    types: [published]
+
+jobs:
+  publish:
+    name: Build, Test, and Push
+    runs-on: ubuntu-latest
+
+    permissions:
+      id-token: write
+      contents: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Test Encapsulate CLI
+        run: dotnet test Encapsulate.slnx -c Release
+
+      - name: Pack Encapsulate CLI
+        run: dotnet pack EncapsulateCli/Encapsulate/Encapsulate.csproj -c Release --output ./nupkgs
+
+      - name: NuGet Login (Trusted Publishing)
+        id: login
+        uses: NuGet/login@v1
+        with:
+          user: DigitalWorker
+
+      - name: Push package to NuGet.org
+        run: |
+          dotnet nuget push ./nupkgs/*.nupkg \
+            --api-key "${{ steps.login.outputs.NUGET_API_KEY }}" \
+            --source https://api.nuget.org/v3/index.json \
+            --skip-duplicate

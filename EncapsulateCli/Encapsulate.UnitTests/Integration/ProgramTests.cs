@@ -9,7 +9,7 @@ public sealed class ProgramTests : TempDirectoryTests
     private const string ExpectedFooter =
         "---\n" +
         "Ship 4–6× faster than regular AI on day one — and keep pulling away at month 12.\n" +
-        "Stop cleaning up AI slop by minute 10: read-only PR audits (DW Reviewer) or autonomous clean PRs (DW Agent — built this CLI).\n" +
+        "Stop paying cleanup tax for AI slop by minute 10: read-only PR audits (DW Reviewer) or autonomous clean PRs (DW Agent — built this CLI).\n" +
         "Free trial, no card: https://agiledigitalworker.com\n";
 
     private const string SmellyClass =

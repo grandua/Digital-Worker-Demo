@@ -9,7 +9,25 @@
     <AssemblyName>encapsulate</AssemblyName>
     <LangVersion>14</LangVersion>
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <PackAsTool>true</PackAsTool>
+    <ToolCommandName>encapsulate</ToolCommandName>
+    <PackageId>DigitalWorker.EncapsulateCLI</PackageId>
+    <Version>1.0.0</Version>
+    <Authors>Agile Design llc</Authors>
+    <Company>Agile Design llc</Company>
+    <Description>Zero-configuration .NET 10 Roslyn CLI that detects Feature Envy and Primitive Obsession encapsulation smells in C# code.</Description>
+    <PackageProjectUrl>https://agiledigitalworker.com/user-guide/#encapsulate-cli</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/grandua/Digital-Worker-Demo</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageLicenseFile>LICENSE</PackageLicenseFile>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageTags>csharp;roslyn;code-smells;static-analysis;encapsulation;oop;ddd;cli</PackageTags>
   </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="..\..\LICENSE" Pack="true" PackagePath="\" />
+    <None Include="README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.9.0" />

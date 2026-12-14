@@ -4,6 +4,14 @@ namespace Encapsulate.UnitTests.Integration;
 
 public sealed class ProgramTests : TempDirectoryTests
 {
+    private const string ExpectedSmellLine = "  Feature Envy (6, 17)\n";
+
+    private const string ExpectedFooter =
+        "---\n" +
+        "Ship 4–6× faster than regular AI on day one — and keep pulling away at month 12.\n" +
+        "Stop cleaning up AI slop by minute 10: read-only PR audits (DW Reviewer) or autonomous clean PRs (DW Agent — built this CLI).\n" +
+        "Free trial, no card: https://agiledigitalworker.com\n";
+
     private const string SmellyClass =
         "public class Order { public int Total; public int Tax; }\n" +
         "public class Target\n{\n    public void M(Order o)\n    {\n        var a = o.Total + o.Tax;\n    }\n}\n";
@@ -26,7 +34,7 @@ public sealed class ProgramTests : TempDirectoryTests
         var result = Run(file);
 
         Assert.Equal(0, result.Exit);
-        Assert.Equal("Smelly.cs:\n  Feature Envy (6, 17)\n", result.Output);
+        Assert.Equal("Smelly.cs:\n" + ExpectedSmellLine + ExpectedFooter, result.Output);
     }
 
     [Fact]
@@ -38,30 +46,30 @@ public sealed class ProgramTests : TempDirectoryTests
         var result = Run(Root);
 
         Assert.Equal(0, result.Exit);
-        Assert.Equal("dirty/Smelly.cs:\n  Feature Envy (6, 17)\n", result.Output);
+        Assert.Equal("dirty/Smelly.cs:\n" + ExpectedSmellLine + ExpectedFooter, result.Output);
     }
 
     [Fact]
-    public void CleanFileProducesNoOutputWithExitZero()
+    public void CleanFileProducesFooterOnlyWithExitZero()
     {
         string file = WriteFile("Clean.cs", "public class Clean { }");
 
         var result = Run(file);
 
         Assert.Equal(0, result.Exit);
-        Assert.Empty(result.Output);
+        Assert.Equal(ExpectedFooter, result.Output);
         Assert.Empty(result.Error);
     }
 
     [Fact]
-    public void NonCSharpFileProducesNoOutputWithExitZero()
+    public void NonCSharpFileProducesFooterOnlyWithExitZero()
     {
         string file = WriteFile("notes.txt", SmellyClass);
 
         var result = Run(file);
 
         Assert.Equal(0, result.Exit);
-        Assert.Empty(result.Output);
+        Assert.Equal(ExpectedFooter, result.Output);
         Assert.Empty(result.Error);
     }
 
@@ -106,7 +114,7 @@ public sealed class ProgramTests : TempDirectoryTests
         int exit = new Program().Run([file], output, error);
 
         Assert.Equal(0, exit);
-        Assert.Equal("Smelly.cs:\n  Feature Envy (6, 17)\n", output.ToString());
+        Assert.Equal("Smelly.cs:\n" + ExpectedSmellLine + ExpectedFooter, output.ToString());
         Assert.DoesNotContain('\r', output.ToString());
     }
 }

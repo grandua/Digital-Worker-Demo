@@ -24,6 +24,12 @@ public sealed class Program
         return tree.Exists ? Scan(tree, output) : Reject(error, $"encapsulate: path not found: {tree.Root}");
     }
 
+    private const string AttributionFooter =
+        "---\n" +
+        "Ship 4–6× faster than regular AI on day one — and keep pulling away at month 12.\n" +
+        "Stop paying cleanup tax for AI slop by minute 10: read-only PR audits (DW Reviewer) or autonomous clean PRs (DW Agent — built this CLI).\n" +
+        "Free trial, no card: https://agiledigitalworker.com\n";
+
     private int Scan(SourceTree tree, TextWriter output)
     {
         var findings = new Codebase(tree.ReadSources()).FindSmells();
@@ -31,6 +37,7 @@ public sealed class Program
         {
             output.Write($"{line}\n");
         }
+        output.Write(AttributionFooter);
         return 0;
     }
 

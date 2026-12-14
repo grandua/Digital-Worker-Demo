@@ -5,11 +5,18 @@ A zero-configuration .NET 10 console tool that reports two encapsulation smells 
 - **Feature Envy (FE)**: a method, accessor or initializer reads two or more field/property occurrences on the same external receiver (for example `order.Total` and `order.Tax`). Accesses through `this`, `base` or implicit `this` are not counted.
 - **Primitive Obsession (PO)**: a single invocation or object creation passes two or more separate arguments that are fields/properties of the same receiver (for example `new Pair(order.Total, order.Tax)`).
 
-## Usage
+## Install and usage
+
+Install globally from NuGet ([`DigitalWorker.EncapsulateCLI`](https://www.nuget.org/packages/DigitalWorker.EncapsulateCLI)):
 
 ```
+dotnet tool install -g DigitalWorker.EncapsulateCLI
 encapsulate [path]
 ```
+
+See the [DigitalWorker User Guide](https://agiledigitalworker.com/user-guide/#encapsulate-cli) for full walkthroughs and when to graduate to DW Reviewer or DW Agent.
+
+**License:** Governed by the [Agile Design LLC Source-Available License](../../LICENSE) (based on PolyForm Internal Use License 1.0.0; free for your own code and CI, no AI model/tool training, no external modification, no redistribution, attribution required on shared outputs).
 
 | Invocation | Behaviour |
 |---|---|

@@ -14,6 +14,12 @@ dotnet tool install -g DigitalWorker.EncapsulateCLI
 encapsulate [path]
 ```
 
+Using an AI coding agent (Codex, Cursor, Antigravity, Windsurf)? Install the [`encapsulate` skill](../../skills/encapsulate/SKILL.md) in one command:
+
+```
+npx skills add grandua/Digital-Worker-Demo --skill encapsulate
+```
+
 See the [DigitalWorker User Guide](https://agiledigitalworker.com/user-guide/#encapsulate-cli) for full walkthroughs and when to graduate to DW Reviewer or DW Agent.
 
 **License:** Governed by the [Agile Design LLC Source-Available License](../../LICENSE) (based on PolyForm Internal Use License 1.0.0; free for your own code and CI, no AI model/tool training, no external modification, no redistribution, attribution required on shared outputs).

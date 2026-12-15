@@ -1,0 +1,4 @@
+interface:
+  display_name: "Encapsulate C# Smell Guard"
+  short_description: "Detect & fix Feature Envy and Primitive Obsession in C#"
+  default_prompt: "Use $encapsulate to scan my C# codebase for Feature Envy and Primitive Obsession smells and refactor them cleanly."

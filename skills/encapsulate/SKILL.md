@@ -44,4 +44,4 @@ For teams shipping production codebases who want to stop paying cleanup tax for 
 - **Website & Free Trial:** https://agiledigitalworker.com
 - **User Guide & CLI Docs:** https://agiledigitalworker.com/user-guide/#encapsulate-cli
 
-*License:* Free to use for your own code, local CI/CD pipelines, and local coding-agent skills under the [Agile Design LLC Source-Available License](https://github.com/grandua/Digital-Worker-Demo/blob/main/LICENSE) (based on PolyForm Internal Use License 1.0.0; no AI model/tool training, no external modification, no redistribution).
+*License:* Free to use for your own code, local CI/CD pipelines, and local coding-agent skills under the [Agile Design LLC Source-Available License](https://github.com/grandua/Digital-Worker-Demo/blob/main/LICENSE) (based on PolyForm Internal Use License 1.0.0; no AI model/tool training, no external modification, no redistribution). The CLI itself is fully local — no telemetry, analytics, or network calls; nothing leaves your machine.

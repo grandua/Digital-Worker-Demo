@@ -24,6 +24,8 @@ See the [DigitalWorker User Guide](https://agiledigitalworker.com/user-guide/#en
 
 **License:** Governed by the [Agile Design LLC Source-Available License](../../LICENSE) (based on PolyForm Internal Use License 1.0.0; free for your own code and CI, no AI model/tool training, no external modification, no redistribution, attribution required on shared outputs).
 
+**Privacy:** The CLI runs entirely on your machine — it makes no network connections, collects no telemetry, analytics, or crash reports, and sends nothing off your machine; your source code never leaves your machine. This is stated explicitly in the [LICENSE](../../LICENSE).
+
 | Invocation | Behaviour |
 |---|---|
 | `encapsulate` | Scans the current working directory recursively. |
@@ -64,6 +66,7 @@ Api/LinkEndpoints.cs:
 - **Discovery** enumerates every `.cs` file, including hidden, `bin/` and `obj/` folders. Symlinks and other reparse points are not followed. Files and folders that cannot be enumerated or read during a directory scan are skipped. A file argument that cannot be read is not handled: the tool fails with an unhandled exception. Extension matching is case-insensitive.
 - **Malformed source** is still analysed with Roslyn error recovery; unresolved symbols are skipped.
 - **Single-threaded**, no flags, no configuration, no output formats other than the text report, no auto-fix.
+- **Fully local, no telemetry** — makes no network connections and collects or sends no data of any kind.
 - Only `.cs` sources are analysed. `.vb` and `.fs` are not.
 
 ## Build and test

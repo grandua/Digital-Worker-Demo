@@ -26,9 +26,14 @@ encapsulate <directory-or-file.cs>
 - Exit `0`: scan completed (findings printed as `<relative-path>:` followed by `  Feature Envy (line, col)` or `  Primitive Obsession (line, col)`).
 - Exit `2`: invalid arguments or missing path.
 - Note: `encapsulate` checks `.cs` files only, uses trusted-platform-list + scanned-source binding, and performs no auto-fix.
+- When scanning a change set, filter output to the in-scope files only — scanning a whole project yields findings in out-of-scope files.
+- Scan test projects only when the user asks: assertion-style state reads are idiomatic test code, not smells.
+- The CLI emits only (line, col) — read the enclosing statement and name the actual receiver type and members when annotating or reporting a finding; a bare "Feature Envy here" note is useless at triage time.
+- When inserting TODO comments for findings, work in descending line order per file (insertions shift line numbers) and write one comment per statement — Feature Envy and Primitive Obsession on the same statement share one comment.
 
 ### 3. Refactor findings using OOP encapsulation
 - **Feature Envy** (`>=2` field/property accesses on the same external receiver inside a unit): move the computation or state transition into a cohesive method on the receiver's class instead of pulling its data out.
+  - Acceptance check: after the fix the caller must access the envied receiver fewer times than before (ideally at most once — the single call that performs the transition and returns the needed data). Adding a one-line method that just sets a property is NOT a fix. And any other change that keeps the same number of receiver accesses is NOT a fix, as the `encapsulate` finding survives. If you cannot reduce the number of receiver accesses, record the finding as won't-fix with the reason and note it in the smell TODO comment and the refactoring plan instead of inventing a wrapper.
 - **Primitive Obsession** (`>=2` arguments from the same receiver passed separately into a call or constructor): pass the cohesive domain object (or a dedicated domain value type) rather than unpacking its fields.
 - Keep existing behavior intact; verify with tests (`dotnet test`) and re-run `encapsulate <path>` to confirm the finding is gone.
 

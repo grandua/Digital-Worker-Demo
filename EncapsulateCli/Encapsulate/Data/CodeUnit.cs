@@ -34,6 +34,7 @@ public sealed class CodeUnit(SemanticModel model, SyntaxNode scope)
         _ => InitializerExpression(scope) is not null,
     };
 
+    //TODO: Code Smell -- Feature Envy [triage T-6, won't-fix]: CollectFindings reads AccessCollector.Accesses and CallSites twice; moving finding assembly into the collector would hand it the containing type and model. See Docs/_Current/encapsulate-triage.md.
     //TODO: Code Smell -- Long Method [MEDIUM]: CollectFindings spans 12 lines (36-47) and mixes operation collection with finding assembly. LOC estimate: ~6.
     public IReadOnlyList<SmellFinding> CollectFindings()
     {
@@ -52,6 +53,7 @@ public sealed class CodeUnit(SemanticModel model, SyntaxNode scope)
         ? model.GetDeclaredSymbol(type) as ITypeSymbol
         : null;
 
+    //TODO: Code Smell -- Feature Envy [triage T-5, won't-fix]: the lambda reads access.IsCountableNonTuple and then passes access to IsOnType; moving IsOnType onto MemberAccess (tried as plan P5) left the finding at the same count, so it was reverted. See Docs/_Current/encapsulate-triage.md.
     private IEnumerable<SmellFinding> EnviedAccessFindings(IEnumerable<MemberAccess> accesses, ITypeSymbol? containingType, string path) =>
         Receiver.EnviedFrom(accesses
             .Where(access => access.IsCountableNonTuple && !IsOnType(access, containingType))
@@ -77,6 +79,7 @@ public sealed class CodeUnit(SemanticModel model, SyntaxNode scope)
         _ => null,
     };
 
+    //TODO: Code Smell -- Feature Envy [triage T-7, won't-fix]: PropertyInitializer reads two Roslyn syntax nodes (PropertyDeclarationSyntax Initializer and ExpressionBody); the owner is a Roslyn type. See Docs/_Current/encapsulate-triage.md.
     private ExpressionSyntax? PropertyInitializer(PropertyDeclarationSyntax property) =>
         property.Initializer?.Value ?? property.ExpressionBody?.Expression;
 

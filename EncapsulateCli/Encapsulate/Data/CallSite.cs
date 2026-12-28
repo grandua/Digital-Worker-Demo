@@ -26,7 +26,7 @@ public sealed class CallSite(IEnumerable<IArgumentOperation> arguments)
         .Select(value => new Counted(this, Unwrap(value), value))
         .Where(counted => counted.Access.IsCountableNonTuple);
 
-    //TODO: Code Smell -- Feature Envy [HIGH]: ToFinding makes 4 external calls (group.MinBy, Counted.Start x2, SmellFinding.At) and no internal call. Also Duplicate Code [MEDIUM, 2 occurrences]: same earliest-position-to-finding logic as Receiver.CreateFinding (Receiver.cs:27). LOC estimate: ~8.
+    //TODO: Code Smell -- Feature Envy [HIGH, triage T-1, won't-fix]: ToFinding reads Counted.Start (Roslyn LinePosition struct) twice; the owner type is a Roslyn struct that Data cannot extend. See Docs/_Current/encapsulate-triage.md.
     private SmellFinding ToFinding(IGrouping<string, Counted> group, string path)
     {
         Counted first = group.MinBy(counted => counted.Start)!;
@@ -40,6 +40,7 @@ public sealed class CallSite(IEnumerable<IArgumentOperation> arguments)
     private bool IsExplicitArgument(IArgumentOperation argument) =>
         argument.ArgumentKind is not ArgumentKind.DefaultValue;
 
+    //TODO: Code Smell -- Feature Envy [triage T-2, won't-fix]: AppearsInSource reads IArgumentOperation (Roslyn) twice; the owner is a Roslyn interface Data cannot extend. See Docs/_Current/encapsulate-triage.md.
     /// <summary>Whether the argument appears in source as a separate written argument (expanded params, explicit, or written syntax).</summary>
     private bool AppearsInSource(IArgumentOperation argument) =>
         IsExpandedParams(argument) || !argument.IsImplicit || IsWrittenArgument(argument.Syntax);
@@ -55,6 +56,7 @@ public sealed class CallSite(IEnumerable<IArgumentOperation> arguments)
     private bool IsWrittenOrAncestorArgument(SyntaxNode outermost) =>
         outermost is ArgumentSyntax || outermost.Parent is ArgumentSyntax;
 
+    //TODO: Code Smell -- Feature Envy [triage T-3, won't-fix]: OutermostParenthesisOrSelf walks SyntaxNode.Parent (Roslyn type). Parenthesis peeling is duplicated with MemberAccess.NormalizedTextOf; a shared SyntaxNode helper would be static, which the rules forbid. See Docs/_Current/encapsulate-triage.md.
     //TODO: Code Smell -- Duplicate Code [MEDIUM, 2 occurrences]: OutermostParenthesisOrSelf repeats the parenthesis-peeling loop of MemberAccess.UnwrapParentheses (MemberAccess.cs:115); and it never reads `this` (Feature Envy on SyntaxNode), so it belongs in one shared SyntaxNode extension. LOC estimate: ~8.
     /// <summary>The outermost parenthesis around <paramref name="node"/>, or the node itself when it has none.</summary>
     private SyntaxNode OutermostParenthesisOrSelf(SyntaxNode node)
@@ -67,6 +69,7 @@ public sealed class CallSite(IEnumerable<IArgumentOperation> arguments)
         return current;
     }
 
+    //TODO: Code Smell -- Feature Envy [triage T-4, won't-fix]: ValuesOf reads IArgumentOperation.Value (Roslyn) twice; the owner is a Roslyn interface. See Docs/_Current/encapsulate-triage.md.
     private IEnumerable<IOperation> ValuesOf(IArgumentOperation argument) =>
         IsExpandedParams(argument)
             ? ExpandedElementsOf(Unwrap(argument.Value))

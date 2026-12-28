@@ -20,16 +20,11 @@ public sealed class Receiver(string key, IEnumerable<ReceiverAccess> accesses)
     public static IEnumerable<SmellFinding> EnviedFrom(IEnumerable<IGrouping<string, ReceiverAccess>> grouped, string path) =>
         grouped.Select(group => new Receiver(group.Key, group))
             .Where(receiver => receiver.IsEnvied)
-            .Select(receiver => receiver.CreateFinding(path, SmellKind.FeatureEnvy));
+            .Select(receiver => receiver.CreateFinding(path));
 
     private bool HasRepeatedAccess => occurrences.Count >= RepetitionThreshold;
 
     public bool IsEnvied => HasRepeatedAccess && !key.IsContainingInstance();
 
-    //TODO: Code Smell -- Feature Envy [HIGH]: CreateFinding makes 3 external calls (first.Line, first.Column, SmellFinding.At) against 1 internal read of `occurrences`. Also Speculative Generality [MEDIUM]: the `kind` parameter always receives SmellKind.FeatureEnvy (only caller, line 21). LOC estimate: ~6.
-    public SmellFinding CreateFinding(string path, SmellKind kind)
-    {
-        ReceiverAccess first = occurrences.MinBy(access => (access.Line, access.Column))!;
-        return SmellFinding.At(path, (first.Line, first.Column), kind);
-    }
+    public SmellFinding CreateFinding(string path) => occurrences.Min()!.ToFinding(path, SmellKind.FeatureEnvy);
 }

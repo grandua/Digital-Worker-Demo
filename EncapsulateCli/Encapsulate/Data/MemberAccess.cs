@@ -35,6 +35,7 @@ public abstract class MemberAccess(IOperation operation)
     private bool HasExplicitInstance(IOperation? instance) =>
         instance is not (null or IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ImplicitReceiver or InstanceReferenceKind.PatternInput });
 
+    //TODO: Code Smell -- Feature Envy + Primitive Obsession [triage T-9, won't-fix]: ToReceiverAccess reads Start (Roslyn LinePosition) twice and passes two ints; ReceiverAccess is a Domain type that cannot take a Roslyn struct. See Docs/_Current/encapsulate-triage.md.
     /// <summary>The domain-side view of this access: only the zero-based receiver start position.</summary>
     public ReceiverAccess ToReceiverAccess() => new(Start.Line, Start.Character);
 
@@ -42,11 +43,6 @@ public abstract class MemberAccess(IOperation operation)
 
     /// <summary>Whether this access counts before same-type filtering: countable and not on a tuple receiver (tuple receivers are never reported).</summary>
     public bool IsCountableNonTuple => IsCountable && ReceiverType?.IsTupleType != true;
-
-    //TODO: Code Smell -- Speculative Generality [MEDIUM]: MemberAccess.Line and Column (lines 41-43) have no callers; remove both. LOC estimate: ~4.
-    public int Line => Start.Line + 1;
-
-    public int Column => Start.Character + 1;
 
     public virtual string ReceiverKey => NormalizedTextOf(Member.Instance!.Syntax);
 
@@ -70,6 +66,16 @@ public abstract class MemberAccess(IOperation operation)
     internal bool IsIndexerAccess => Member is IPropertyReferenceOperation { Property.IsIndexer: true };
 
     internal IOperation Source => operation;
+
+    /// <summary>Where this access's receiver starts when this access is itself the receiver of a chained access.</summary>
+    internal SyntaxNode ChainedReceiverStart =>
+        JoinsConditionally || IsConditionalBinding(MemberSyntax) ? ConditionalOf(Source).Operation.Syntax : MemberSyntax;
+
+    /// <summary>The receiver key this access contributes when it is the receiver of a chained access (indexer shape checked first).</summary>
+    internal string ChainedReceiverKey =>
+        IsIndexerAccess || !(JoinsConditionally || IsConditionalBinding(MemberSyntax))
+            ? NormalizedTextOf(MemberSyntax)
+            : $"{ReceiverKey}{(JoinsConditionally ? "?" : string.Empty)}.{MemberName}";
 
     //TODO: Code Smell -- Comment Clarity [LOW]: comments cite internal plan IDs (M-8, P3-a, P6-c) instead of stating intent; reword so the comment stands alone. LOC estimate: ~6.
     // The operation-level walks are kept on purpose: a syntax-ancestor ConditionalAccessExpressionSyntax lookup was
@@ -108,6 +114,7 @@ public abstract class MemberAccess(IOperation operation)
         return (IConditionalAccessOperation)current;
     }
 
+    //TODO: Code Smell -- Feature Envy [triage T-10, won't-fix]: the member arm reads Roslyn MemberAccessExpressionSyntax.Expression and .Name twice; the owner is a Roslyn type. See Docs/_Current/encapsulate-triage.md.
     //TODO: Code Smell -- Long Method [MEDIUM]: NormalizedTextOf spans 11 lines (102-112) and carries a parenthesis-unwrap and a nested switch; split the switch arms into helpers. LOC estimate: ~6.
     // NormalizedTextOf and TokenTextOf stay here on purpose (plan P6-c): Roslyn has no public parenthesis-walking
     // API, a static syntax utility class is banned by the audit's static rule, and MemberAccess is their only Data-layer caller.

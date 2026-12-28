@@ -6,9 +6,8 @@ using Encapsulate.Domain;
 namespace Encapsulate.Data;
 
 /// <summary>
-//TODO: Code Smell -- Comment Clarity [LOW]: the summary cites "plan R11" for the SDK implicit global usings; state the reason in words. LOC estimate: ~1.
-/// <summary>
-/// One compilation over all scanned sources (plus the SDK implicit global usings, plan R11).
+/// One compilation over all scanned sources, plus the SDK implicit global usings so that names such as
+/// `List` or `Task` resolve in scanned files the way they do under the SDK's default project settings.
 /// Each source tree contributes its analysis units; the findings are gathered unsorted.
 /// </summary>
 public sealed class Codebase
@@ -60,5 +59,6 @@ public sealed class Codebase
     private SyntaxTree ParseText(string text, string path) =>
         CSharpSyntaxTree.ParseText(text, parseOptions, path);
 
+    //TODO: Code Smell -- Feature Envy + Primitive Obsession [triage T-8, won't-fix]: ParseSource reads SourceFile (Domain) and passes (text, path) strings to Roslyn. Tried in P3a: moving the parse onto SourceFile puts the Roslyn dependency in Domain (layer rule), and the envy only moved to ParseText; reverted. See Docs/_Current/encapsulate-triage.md.
     private SyntaxTree ParseSource(SourceFile source) => ParseText(source.Text, source.HeaderPath);
 }

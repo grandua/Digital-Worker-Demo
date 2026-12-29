@@ -25,6 +25,7 @@ public sealed class Codebase
     private readonly CSharpParseOptions parseOptions = new(LanguageVersion.CSharp14);
     private readonly IReadOnlyList<SyntaxTree> sourceTrees;
     private readonly CSharpCompilation compilation;
+    private readonly Lazy<bool> hasAmbiguousTypeDeclarations;
 
     public Codebase(IReadOnlyList<SourceFile> sources)
     {
@@ -34,7 +35,12 @@ public sealed class Codebase
             sourceTrees.Append(ParseText(ImplicitGlobalUsings, "ImplicitGlobalUsings.cs")),
             TrustedReferences(),
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        hasAmbiguousTypeDeclarations = new Lazy<bool>(() =>
+            compilation.GetDeclarationDiagnostics().Any(diagnostic => diagnostic.Id is "CS0101" or "CS0111"));
     }
+
+    /// <summary>Whether the compilation reports duplicate fully-qualified declarations (CS0101/CS0111), which make member accesses on those types ambiguous and drop findings.</summary>
+    public bool HasAmbiguousTypeDeclarations => hasAmbiguousTypeDeclarations.Value;
 
     /// <summary>Gathers the findings of every analysis unit, de-duplicated and in report order (the sort key lives on SmellFinding).</summary>
     public IReadOnlyList<SmellFinding> FindSmells() => sourceTrees

@@ -22,7 +22,7 @@ public sealed class Program
             return Reject(error, "usage: encapsulate [path]");
         }
         var tree = SourceTree.FromArguments(args);
-        return tree.Exists ? Scan(tree, output) : Reject(error, $"encapsulate: path not found: {tree.Root}");
+        return tree.Exists ? Scan(tree, output, error) : Reject(error, $"encapsulate: path not found: {tree.Root}");
     }
 
     private const string AttributionFooter =
@@ -31,15 +31,29 @@ public sealed class Program
         "Stop paying cleanup tax for AI slop by minute 10: read-only PR audits (DW Reviewer) or autonomous clean PRs (DW Agent — built this CLI).\n" +
         "Free trial, no card: https://agiledigitalworker.com\n";
 
-    private int Scan(SourceTree tree, TextWriter output)
+    private int Scan(SourceTree tree, TextWriter output, TextWriter error)
     {
-        var findings = new Codebase(tree.ReadSources()).FindSmells();
-        foreach (string line in new Report(findings).Render())
+        var codebase = new Codebase(tree.ReadSources());
+        WriteReport(codebase, output);
+        WarnIfAmbiguous(codebase, error);
+        return 0;
+    }
+
+    private void WriteReport(Codebase codebase, TextWriter output)
+    {
+        foreach (string line in new Report(codebase.FindSmells()).Render())
         {
             output.Write($"{line}\n");
         }
         output.Write(AttributionFooter);
-        return 0;
+    }
+
+    private void WarnIfAmbiguous(Codebase codebase, TextWriter error)
+    {
+        if (codebase.HasAmbiguousTypeDeclarations)
+        {
+            error.Write("encapsulate: warning: ambiguous type declarations detected; results may be incomplete.\n");
+        }
     }
 
     private int Reject(TextWriter error, string message)

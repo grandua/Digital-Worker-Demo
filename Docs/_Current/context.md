@@ -720,3 +720,86 @@ Research complete. Only `Docs/_Current/context.md` was written (this appended se
 - The clarification at the beginning of this document supersedes historical contradictory recommendations and examples, including distinct-member thresholds, excluding owned receivers, PO automatically excluding `this`/`base`, and default generated/hidden-directory exclusions. Repeated occurrences count; matching receiver expressions suffice without runtime identity or alias analysis. The C2-C4 choices remain plan approval checkpoints, not additional clarified requirements.
 - Existing sections 7 and 12 contain the two-level repository dependency map and relevant source examples; no existing detector was found. Microsoft's syntax model documentation confirms syntax trees preserve source structure even for malformed code: https://learn.microsoft.com/en-us/dotnet/csharp/roslyn-sdk/work-with-syntax. Semantic binding remains best-effort when references or symbols are unavailable.
 - The plan's verification command at `prompt.md:66` names `Encapsulate/Encapsulate.slnx`, whereas its placement at `prompt.md:19` and `:67` names root `Encapsulate.slnx`. Reconcile the path before verification; this is a plan inconsistency, not a separate human approval checkpoint.
+
+## 16. Research update — duplicate/ambiguous type declarations warning (2026-12-29)
+
+**Workflow:** `/research-context` (WorkflowsMcp-http), session `36770246708741b8827d8c036fcaddd1`.
+**Role:** research sub-agent fallback. **Scope:** research only; no production or test code changed, no git writes. Only this file was updated.
+
+### 16.1 Task restatement and acceptance criteria
+
+When the scanned sources contain duplicate fully-qualified type declarations (Roslyn compiler errors **CS0101** / **CS0111**, which cause **CS0229** ambiguity on member accesses against the duplicated type), the CLI currently prints footer-only output and exits 0, silently dropping findings on the ambiguous types. Desired behavior:
+
+1. Still analyse and report every finding that *does* resolve (including findings in unrelated/unique types and in non-ambiguous files).
+2. Write a warning to **stderr** disclosing that ambiguity was detected and results may be incomplete.
+3. **Do not** warn or fail on missing-reference errors such as **CS0246** (the synthetic compilation intentionally has no project/package context).
+4. Keep **exit code 0** for a completed scan (with or without findings and with or without the warning).
+5. Keep the **stdout report format unchanged** (file headers, smell lines, blank/clean behavior, attribution footer, `\n` line feeds).
+6. Add a regression test covering duplicate type declarations across scanned files.
+7. Work only in `/workdir`; no git writes; use .NET 10 (already `net10.0`, C# 14, `Microsoft.CodeAnalysis.CSharp` 5.9.0).
+
+### 16.2 Verified current architecture and root cause
+
+Command/flow as built:
+
+- `EncapsulateCli/Encapsulate/Program.cs`
+  - `Program.Main(string[] args)` -> `new Program().Run(args, Console.Out, Console.Error)` (`Program.cs:11-12`).
+  - `Run(IReadOnlyList<string> args, TextWriter output, TextWriter error)` validates argument count, resolves `SourceTree.FromArguments(args)`, rejects missing path with exit 2, otherwise calls `Scan(tree, output)` (`Program.cs:18-26`).
+  - `Scan(SourceTree tree, TextWriter output)` constructs `new Codebase(tree.ReadSources()).FindSmells()`, writes each `new Report(findings).Render()` line to `output` with explicit `\n`, writes `AttributionFooter`, returns 0 (`Program.cs:34-43`).
+  - `Reject(TextWriter error, string message)` is the only current stderr write (`Program.cs:45-49`).
+- `EncapsulateCli/Encapsulate/Data/Codebase.cs`
+  - Constructor parses every `SourceFile` into `sourceTrees`, creates one `CSharpCompilation` named `"Encapsulate.Analysis"` over those trees plus the synthetic `ImplicitGlobalUsings.cs` tree, `TrustedReferences()`, and `CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)` (`Codebase.cs:29-37`). `sourceTrees` and `compilation` are private (`Codebase.cs:25-27`).
+  - `FindSmells()` walks all `CodeUnit`s, collects findings, `Distinct()`, `Order()`, returns `IReadOnlyList<SmellFinding>` (`Codebase.cs:39-45`).
+  - `Units(SyntaxTree)` creates a `SemanticModel` per tree and asks `CodeUnit.For` for analysis units (`Codebase.cs:47-50`).
+- `EncapsulateCli/Encapsulate/Data/CodeUnit.cs`
+  - `CollectFindings()` walks `IOperation`s with `AccessCollector : OperationWalker`, then builds FE findings and PO call-site findings (`CodeUnit.cs:39-50`).
+  - `AccessCollector` only records `IPropertyReferenceOperation` and `IFieldReferenceOperation` (plus `IInvocationOperation`/`IObjectCreationOperation` call sites); it does **not** record invalid operations (`CodeUnit.cs:89-127`).
+  - FE filtering requires `MemberAccess.IsCountableNonTuple` and `!IsOnType(access, containingType)` (`CodeUnit.cs:57-63`).
+- `EncapsulateCli/Encapsulate/Data/MemberAccess.cs`
+  - `IsCountable` requires an `IMemberReferenceOperation` with an explicit non-implicit instance and not inside `nameof` (`MemberAccess.cs:27-36`). Ambiguous member accesses (`CS0229`) do not yield a countable bound field/property (or yield an invalid/unbound operation), so those candidates silently disappear. Resolvable accesses elsewhere still produce findings.
+- `EncapsulateCli/Encapsulate/Presentation/Report.cs` renders already-ordered findings; it only knows `SmellFinding`/`SmellKind` and must not change for this card (`Report.cs:11-26`).
+- `EncapsulateCli/Encapsulate/Data/SourceTree.cs` does discovery/reading only (`SourceTree.cs:16-57`); no change needed.
+- `EncapsulateCli/Encapsulate/README.md` already documents best-effort semantic coverage: only `TRUSTED_PLATFORM_ASSEMBLIES` references bind; types from other packages (e.g. ASP.NET Core) do not bind and their accesses are skipped silently.
+
+Root cause summary: `Codebase` builds the compilation but never inspects its diagnostics. Duplicate FQN type declarations in scanned files produce declaration errors CS0101 (and CS0111 for duplicate members); member accesses against the ambiguous type produce CS0229/invalid operations that the operation walker cannot count. `Program` therefore receives an empty or partial findings list, prints footer-only/partial stdout, writes nothing to stderr, and exits 0. Existing `ProgramTests` assert exact stdout and empty stderr only for clean/non-`.cs` cases; no test asserts a warning for duplicate declarations.
+
+### 16.3 Official documentation / diagnostic facts
+
+- **CS0101** — error: `The namespace 'namespace' already contains a definition for 'identifier'` (duplicate fully-qualified type declaration). https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/compiler-messages/using-directive-errors
+- **CS0111** — error: `Type already defines a member called 'name' with the same parameter types` (duplicate member in the same/partial type). https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/compiler-messages/overload-resolution
+- **CS0229** — error: `Ambiguity between 'member1' and 'member2'` (symptom on member accesses; task scope uses its root cause CS0101/CS0111 for detection). https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/compiler-messages/cs0229
+- **CS0246** and other missing-reference errors (e.g. CS0234) are expected by design because the compilation has no project/package references; they must not trigger the warning or failure.
+- **Roslyn APIs** (Microsoft.CodeAnalysis 5.9.0):
+  - `public abstract ImmutableArray<Diagnostic> GetDiagnostics(CancellationToken cancellationToken = default)` — all syntax/declaration/binding diagnostics; includes CS0101/CS0111/CS0229/CS0246. https://learn.microsoft.com/en-us/dotnet/api/microsoft.codeanalysis.compilation.getdiagnostics?view=roslyn-dotnet-5.9.0
+  - `public abstract ImmutableArray<Diagnostic> GetDeclarationDiagnostics(CancellationToken cancellationToken = default)` — diagnostics produced during symbol declaration; preferred first choice for CS0101/CS0111 because it avoids binding every method body and does not surface missing-reference body errors. https://learn.microsoft.com/en-us/dotnet/api/microsoft.codeanalysis.compilation.getdeclarationdiagnostics?view=roslyn-dotnet-5.9.0
+  - `Diagnostic.Id` (string, e.g. `"CS0101"`), `Diagnostic.Severity` (`Hidden`/`Info`/`Warning`/`Error`; CS0101/CS0111 are `Error`, but CS0246 is also `Error`, so filter by exact ID, not by severity), `GetMessage()`, `Location`. https://learn.microsoft.com/en-us/dotnet/api/microsoft.codeanalysis.diagnostic?view=roslyn-dotnet-5.9.0 and https://learn.microsoft.com/en-us/dotnet/api/microsoft.codeanalysis.diagnosticseverity?view=roslyn-dotnet-5.9.0
+  - Semantic model / compilation docs: https://learn.microsoft.com/en-us/dotnet/csharp/roslyn-sdk/get-started/semantic-analysis
+
+### 16.4 Where the fix belongs (design constraints)
+
+1. **Diagnostic detection belongs in `Codebase` (Data layer).** It is the only class holding the `CSharpCompilation` (`Codebase.cs:27`). Add one read-only member (e.g. `public bool HasAmbiguousTypeDeclarations`) computed once/lazily from the compilation. Query `compilation.GetDeclarationDiagnostics()` (or `GetDiagnostics()` if needed) and test `diagnostic.Id is "CS0101" or "CS0111"` (string comparison ordinal). Use `Any(...)`, no diagnostic message parsing. Do **not** mutate/remove duplicate sources; do not alter `FindSmells()` return type (many tests call it and expected API is `IReadOnlyList<SmellFinding>`); do not put Roslyn `Diagnostic` types in Domain or Presentation (expose a bool/count/flag, or a Domain-friendly value if detail is later wanted). Prefer lazy/cached computation so existing `Analysis`-based unit tests that never inspect the flag do not pay declaration-diagnostic cost.
+2. **Warning emission belongs in `Program` (Presentation composition root).** `Program` already owns console writes and exit codes and takes injected `TextWriter output, TextWriter error`. Pass `error` into `Scan` (or check the Codebase flag in `Run` before/after scanning) and write a single warning line to `error` when ambiguity is detected, even when `findings` is empty (footer-only case). Suggested text: `encapsulate: warning: ambiguous type declarations detected; results may be incomplete.` (exact wording is not prescribed; must disclose ambiguity and possible incomplete results). Do not throw, do not change return value from 0, do not write warning to stdout. Keep `Reject`/exit 2 behavior unchanged.
+3. **Preserve stdout/report format.** Do not edit `Report.cs`; keep `Report.Render()` lines, explicit `\n`, `AttributionFooter`, ordering, and file headers exactly as-is. Warning must be on stderr only so existing `ProgramTests` exact-stdout and `\r` assertions remain green. `OutputUsesInvariantLineFeedsEvenForCrlfWriters` tests stdout; warning on stderr should not leak into stdout.
+4. **Filter strictly to CS0101/CS0111.** Do not warn on CS0246/CS0234/missing refs, CS0105 duplicate using, CS0436 conflicting imported type, or any other error/warning. `GetDeclarationDiagnostics()` filtered by exact ID is the safest minimal implementation; if `GetDiagnostics()` is used, the exact-ID filter is mandatory because missing-reference errors are expected.
+5. **No package/config/discovery changes.** Use existing .NET 10 / Roslyn 5.9.0; no new flags or configuration; `SourceTree` still scans all `.cs` files.
+6. **Keep existing duplicate-type guard test behavior.** `Encapsulate.UnitTests/Domain/AnalysisUnitTests.cs:110-118` `DuplicateTypeNamesInTwoFilesDoNotStopAnalysis` already creates `A.cs` with `public class Dup { }` and `Target.cs` with duplicate `Dup` plus a `Target` using non-duplicate `Order`; it asserts the resolvable FE finding is still returned. This remains valid; it does not assert Program stderr or duplicate-of-accessed-type ambiguity. Do not break it.
+
+### 16.5 Regression test placement and cases
+
+Place the CLI regression in `EncapsulateCli/Encapsulate.UnitTests/Integration/ProgramTests.cs` (it already extends `TempDirectoryTests`, has private `Run(...)` capturing `Exit`/`Output`/`Error`, and exact stdout helpers/constants `ExpectedFooter`, `ExpectedSmellLine`, `SmellyClass`). Tests should use `WriteFile` under the temp `Root`, never touch repo files. Suggested cases:
+
+- **Primary duplicate-type regression:** write two files in the scanned directory declaring the same fully-qualified type (e.g. `A.cs` and `B.cs` both `namespace Dup; public class Order { public int Total; public int Tax; }`), plus a separate file with a resolvable finding on a unique type (do not reuse global `Order` from `SmellyClass` if the duplicate uses global `Order`; either use a different duplicate type/namespace or a distinct unique smelly type). Run `Run(Root)`; assert exit `0`, stderr non-empty and contains the ambiguity/incomplete warning, and stdout still contains the resolvable finding in the unchanged `path:\n  Feature Envy (line, col)\n` + footer format. This fails today (stderr empty) and guards "still report all resolvable findings".
+- **Footer-only with ambiguity:** only the duplicated accessed type plus a method accessing its members (`Order o; o.Total + o.Tax`) where the duplicate makes those accesses CS0229. Today prints footer only with empty stderr; after fix stdout remains footer-only (format unchanged), stderr has warning, exit `0`. Guards warning visibility when `FindSmells()` returns empty (do not condition warning on `findings.Count > 0`).
+- **Missing-reference negative:** a file referencing an unknown type (e.g. `Missing m;` / `Missing.Take(...)`, producing CS0246) with no duplicates. Assert exit `0`, stderr empty, and stdout unchanged. Guards against warning on any compilation error / severity-based filtering.
+- Optional direct test if `Codebase` exposes the flag: duplicate FQN declarations -> flag true; missing reference -> flag false; clean source -> flag false. If CS0111 is additionally covered, use a duplicate partial class member across files; the filter must catch both IDs. Existing `Analysis.Of`/`WithPrelude` can construct in-memory `SourceFile`s without temp files, but `ProgramTests` is the required end-to-end placement because stderr/exit/stdout are Program responsibilities.
+
+### 16.6 Local files and links to reuse
+
+- Implementation touch points: `EncapsulateCli/Encapsulate/Data/Codebase.cs` (add diagnostic flag), `EncapsulateCli/Encapsulate/Program.cs` (pass `error`, write warning; keep exit 0/stdout), `EncapsulateCli/Encapsulate.UnitTests/Integration/ProgramTests.cs` (regression(s)); no change to `Presentation/Report.cs`, `Data/SourceTree.cs`, `Data/MemberAccess.cs`, `Data/CodeUnit.cs` required for detection/warning (they explain why findings drop).
+- Existing tests: `ProgramTests.cs` (clean/non-C#/no-arg assert empty stderr; exact stdout/footer; CRLF stdout invariant), `AnalysisUnitTests.cs:110-118`, `CorpusRegressionTests.cs`, `ReportTests.cs`, `SourceTreeTests.cs`.
+- Docs: `EncapsulateCli/Encapsulate/README.md` (behavior table, best-effort semantic coverage limitation; not modified this step), `Docs/_Current/prompt.md` (R11 duplicate top-level/type note at line 109), `Docs/_Current/crc-cards.md`, `Docs/_Current/navigation-map.md`, `Docs/_Current/context.md` §5/§14.5 for existing CLI/output contract. `Docs/cross-class-concepts-glossary.md` is absent; no glossary update applicable.
+- External references listed in §16.3 (Microsoft Learn CS0101/CS0111/CS0229 pages, Roslyn `Compilation.GetDiagnostics` / `GetDeclarationDiagnostics` / `Diagnostic` / `DiagnosticSeverity`, semantic analysis tutorial). No knowledge-base file exists in this repo; these links are recorded here in `Docs/_Current/context.md` per the "only this file" constraint.
+
+### 16.7 Status
+
+Research complete for this card. `Docs/_Current/context.md` is the only file written; no production/test code changed and no git writes performed. Implementation can proceed with Codebase diagnostic detection + Program stderr warning + ProgramTests regression while preserving exit 0 and stdout format.

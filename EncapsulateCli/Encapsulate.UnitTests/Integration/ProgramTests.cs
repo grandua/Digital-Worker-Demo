@@ -16,6 +16,17 @@ public sealed class ProgramTests : TempDirectoryTests
         "public class Order { public int Total; public int Tax; }\n" +
         "public class Target\n{\n    public void M(Order o)\n    {\n        var a = o.Total + o.Tax;\n    }\n}\n";
 
+    private const string AmbiguityWarning =
+        "encapsulate: warning: ambiguous type declarations detected; results may be incomplete.\n";
+
+    private const string DuplicateOrderAndTarget =
+        "namespace Dup;\n" +
+        "public class Order { public int Total; public int Tax; }\n" +
+        "public class Target\n{\n    public void M(Order o)\n    {\n        var a = o.Total + o.Tax;\n    }\n}\n";
+
+    private const string MissingReferenceClass =
+        "public class Target\n{\n    public void M(Missing m)\n    {\n        var a = m.Total + m.Tax;\n    }\n}\n";
+
     private RunResult Run(params string[] args)
     {
         using var output = new StringWriter();
@@ -98,6 +109,58 @@ public sealed class ProgramTests : TempDirectoryTests
         var result = Run();
 
         Assert.Equal(0, result.Exit);
+        Assert.Empty(result.Error);
+    }
+
+    [Fact]
+    public void DuplicateTypeDeclarationsWarnOnStderrAndKeepResolvableFindings()
+    {
+        WriteFile("dup/One.cs", DuplicateOrderAndTarget);
+        WriteFile("dup/Two.cs", DuplicateOrderAndTarget);
+        WriteFile("dirty/Smelly.cs", SmellyClass);
+
+        var result = Run(Root);
+
+        Assert.Equal(0, result.Exit);
+        Assert.Equal("dirty/Smelly.cs:\n" + ExpectedSmellLine + ExpectedFooter, result.Output);
+        Assert.Equal(AmbiguityWarning, result.Error);
+    }
+
+    [Fact]
+    public void FooterOnlyOutputStillWarnsAboutAmbiguousTypeDeclarations()
+    {
+        WriteFile("a/One.cs", DuplicateOrderAndTarget);
+        WriteFile("b/Two.cs", DuplicateOrderAndTarget);
+
+        var result = Run(Root);
+
+        Assert.Equal(0, result.Exit);
+        Assert.Equal(ExpectedFooter, result.Output);
+        Assert.Equal(AmbiguityWarning, result.Error);
+    }
+
+    [Fact]
+    public void DuplicatePartialMembersWarnOnStderr()
+    {
+        WriteFile("partial/A.cs", "public partial class P { public void X() { } }\n");
+        WriteFile("partial/B.cs", "public partial class P { public void X() { } }\n");
+
+        var result = Run(Root);
+
+        Assert.Equal(0, result.Exit);
+        Assert.Equal(ExpectedFooter, result.Output);
+        Assert.Equal(AmbiguityWarning, result.Error);
+    }
+
+    [Fact]
+    public void MissingReferencesDoNotWarnAboutAmbiguity()
+    {
+        string file = WriteFile("Missing.cs", MissingReferenceClass);
+
+        var result = Run(file);
+
+        Assert.Equal(0, result.Exit);
+        Assert.Equal(ExpectedFooter, result.Output);
         Assert.Empty(result.Error);
     }
 

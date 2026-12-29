@@ -1,39 +1,24 @@
-# Refactoring Plan: Encapsulate CLI self-scan (Feature Envy, Primitive Obsession)
+# Refactoring Plan: ambiguity warning fix (review scope)
 
-Workflow session: b66a0b959a744ecd9d5d1732e17f5dd0 (/refactor).
-Scope: EncapsulateCli/Encapsulate/** production code only. Tests are not changed (no rule or test changes).
-Replaces the previous audit plan (kept only in its findings table, which is superseded by this file).
+## Scope
 
-## Gate
-- Baseline tests: `dotnet test Encapsulate.slnx` = 132 passed (verified).
-- Baseline scan: `dotnet EncapsulateCli/Encapsulate/bin/Debug/net10.0/encapsulate.dll EncapsulateCli/Encapsulate`
-  = 18 findings (saved to Docs/_Current/encapsulate-scan-baseline.txt). The global `encapsulate` tool is not installed; the built DLL is used.
-- Keep rule: a step is kept only if (a) `dotnet test Encapsulate.slnx` = 132 passed and (b) the scan total drops. Otherwise revert.
-- Constraints: methods <= 10 lines, <= 3 parameters, no new statics, no gratuitous wrappers.
-- Scan note: the scanner ignores tuple receivers, so tuple-based fixes do not reduce its count (recorded in triage).
+Unstaged changes in:
+- `EncapsulateCli/Encapsulate/Data/Codebase.cs`
+- `EncapsulateCli/Encapsulate/Program.cs`
+- `EncapsulateCli/Encapsulate.UnitTests/Integration/ProgramTests.cs`
 
-## Steps (one named refactoring each)
+## Pre-pass
 
-| Step | Named refactoring | Target finding(s) | Expected effect |
-|---|---|---|---|
-| P1 | Move Method: chained receiver start decision moves from ChainedMemberAccess.ReceiverStart into MemberAccess.ChainedReceiverStart | ChainedMemberAccess.cs:14 (Feature Envy on `instance`); removes the duplicated `instance.JoinsConditionally \|\| IsConditionalBinding(...)` condition (M-13) | -1 finding, duplicate condition gone |
-| P2 | Move Method: chained receiver key decision moves into MemberAccess.ChainedReceiverKey | ChainedMemberAccess.cs:27 (Feature Envy on `instance`) | -1 finding |
-| P3 | Triage (no code change expected): Receiver.CreateFinding, CallSite.ToFinding, Report.FormatLine, Program.Run, Counted.Start, MemberAccess.Start, CodeUnit | see triage note | recorded in Docs/_Current/encapsulate-triage.md |
+Scoped ReSharper InspectCode SARIF at `.Tmp/inspect.sarif` (`-e=WARNING --no-build`) reported only 4 `InconsistentNaming` findings on private fields (`compilation`, `hasAmbiguousTypeDeclarations`, `parseOptions`, `sourceTrees`) — the documented pre-existing tool-profile conflict with the repo's no-underscore field convention. No functional findings.
 
-Further steps are added only if P1/P2 keep the gate. Each candidate is evaluated against the gate before it is kept.
+## Findings
 
-## Step details
+- No critical, high, medium, or low code smells introduced by the change.
+- `Codebase.HasAmbiguousTypeDeclarations` is a lazy, get-only smart property over the existing compilation; no static state, no duplicated logic, no long parameter list.
+- `Program.Scan` was reduced to 7 lines by extracting `WriteReport`; `WriteReport` and `WarnIfAmbiguous` are under 10 lines each. `WarnIfAmbiguous` is void but writes only to the injected error writer (output side effect, not class-state mutation).
+- Test additions use small focused integration tests; constants avoid duplicated string literals.
+- `Program.WarnIfAmbiguous` was updated to explicit LF write to match the LF-invariant report/tests; the earlier issue in `Docs/_Current/issues.md` is resolved.
 
-### P1: ChainedReceiverStart
-- Add to MemberAccess (internal, no parameters):
-  `ChainedReceiverStart => JoinsConditionally || IsConditionalBinding(MemberSyntax) ? ConditionalOf(Source).Operation.Syntax : MemberSyntax;`
-- ChainedMemberAccess.ReceiverStart becomes `For(Member.Instance!).ChainedReceiverStart`.
-- Remove the TODO lines that this step resolves (ChainedMemberAccess.cs:8 and :20 are addressed in P1/P2).
+## Plan
 
-### P2: ChainedReceiverKey
-- Add to MemberAccess (internal, no parameters), body identical to the current ChainedMemberAccess.ReceiverKey logic with `this` in place of `instance`.
-- ChainedMemberAccess.ReceiverKey becomes `For(Member.Instance!).ChainedReceiverKey`.
-
-## Rules applied to every step
-- Behavior is preserved exactly; each step is run through `dotnet test Encapsulate.slnx` and the scan.
-- Revert on any test failure or on a non-decreasing finding total.
+- No refactoring steps required for this scope.

@@ -785,3 +785,10 @@ The README-described scratch Razor harness (plain `net10.0` SDK, `FrameworkRefer
 - Optional manual check on a workload machine (out of sandbox scope): `dotnet build SciCalc.App.sln` succeeds.
 
 ---
+
+## Encapsulate CLI ambiguity warning — planning skip record
+
+- **Task:** warn on stderr when duplicate fully-qualified type declarations produce ambiguity, while still reporting resolvable findings, keeping exit 0 and stdout format unchanged.
+- **Planning workflow skipped:** the task description already gives repro steps, mechanism, and unambiguous acceptance criteria; research confirms the fix is a focused diagnostic check in `Codebase` plus a stderr write in `Program`.
+- **Production LOC estimate:** under 20 LOC (one property/flag in `Codebase`, pass `error` into `Program.Scan` and write one warning line), with no new classes, records, or structs.
+- **Test plan:** end-to-end regression tests in `Encapsulate.UnitTests/Integration/ProgramTests.cs` covering duplicate type declarations across scanned files (resolvable findings preserved + stderr warning + exit 0), footer-only ambiguity with warning, and missing-reference (CS0246) with no warning.

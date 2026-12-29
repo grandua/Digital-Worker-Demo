@@ -11,6 +11,7 @@ public sealed class Program
     public static int Main(string[] args) =>
         new Program().Run(args, Console.Out, Console.Error);
 
+    //TODO: Code Smell -- Feature Envy [triage T-12, won't-fix]: Run reads SourceTree.Exists and SourceTree.Root (Data) to choose the branch; the composition root must decide on the scan target, and moving the branch into SourceTree would make Data write the console message. See Docs/_Current/encapsulate-triage.md.
     //TODO: Code Smell -- Comment Clarity [LOW]: comment cites "plan P7-a" instead of describing the composition-root responsibility. LOC estimate: ~2.
     // The composition root keeps only the usage check (a decision on raw CLI input), console writes and the exit code;
     // root resolution and the existence check live on SourceTree (plan P7-a).

@@ -1,0 +1,23 @@
+name: Encapsulate
+description: Reports Feature Envy and Primitive Obsession in C# files. Free to use (source-available).
+branding:
+  icon: search
+  color: blue
+runs:
+  using: composite
+  steps:
+    - name: Setup .NET 10 SDK
+      uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
+      with:
+        dotnet-version: '10.0.x'
+
+    - name: Install latest stable encapsulate tool
+      id: install
+      shell: pwsh
+      run: '& "$env:GITHUB_ACTION_PATH/scripts/encapsulate-action/Install-EncapsulateTool.ps1"'
+
+    - name: Scan GITHUB_WORKSPACE
+      shell: pwsh
+      env:
+        ENCAPSULATE_TOOL_PATH: ${{ steps.install.outputs.tool-path }}
+      run: '& "$env:GITHUB_ACTION_PATH/scripts/encapsulate-action/Invoke-EncapsulateScan.ps1" -ToolPath $env:ENCAPSULATE_TOOL_PATH'

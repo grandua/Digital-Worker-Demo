@@ -4,6 +4,357 @@ Plan/design/implement/test `encapsulate`: a zero-config .NET 10 C# console app. 
 
 ---
 
+# User Prompt (P1: Encapsulate GitHub Action)
+
+Plan P1 Encapsulate GitHub Action on this repo: root zero-input pwsh composite, full-SHA pinned setup-dotnet .NET 10, isolated latest stable DigitalWorker.EncapsulateCLI from NuGet.org, exact exit and unmodified stdout/stderr with command processing suspended; README and Marketplace preflight; split stable release routing based on history, candidate and release fixture matrix Linux Windows macOS with separate caller workspace, guarded monotonic v1 promotion and rollback, no git writes, no release creation. Inspect existing CLI guide, workflows and tags. Keep scratch under `.Tmp`; put required plan artifact at workflow path.
+
+---
+
+# High-Level Plan: P1 Encapsulate GitHub Action (corrected, /high-level-plan)
+
+Status: reviewed with `/review-high-level-plan` against issue #37 and its approval thread. The owner approved implementation ("Plan approved - implement now"). This section supersedes every other P1 text below.
+
+Precedence: owner's final two pins, then the approved "Corrections for approval" reply (comment 8173565760), then the owner's earlier corrections (comment 8173512692), then the issue body.
+
+## 0. Starting state (verified)
+- No `action.yml`, no action workflow, no `action-v*` or `v1` tag. Only CLI tag `v1.0.1`. Default branch `main`.
+- `publish-encapsulate.yml` publishes to NuGet on every `release: published`.
+- **Untracked, partly reworked `scripts/encapsulate-action/` and `tests/action/` already exist** (re-inspected 2026-12-29 after an interrupted implementation run). Keep them and close these gaps:
+  - `Invoke-EncapsulateScan.ps1`: streams live, but passes **no path argument** (step 4).
+  - `Scan.Tests.ps1`: no argument test; `keeps stdout and stderr in the order the process wrote them` and the exact concatenation in the large-stream test assert cross-stream order, which section 6 does not guarantee. Assert each stream's bytes instead.
+  - `ActionMetadata.Tests.ps1`: `-Skip` on the repository test reads a `BeforeAll` variable at discovery time, which raises a `Test-Path` error and skips the real `action.yml` check. Compute the condition at discovery or remove the skip. No route tests yet.
+  - `Move-ActionMajorTag.ps1`: rollback and ancestry gates are gone; tag patterns are case-insensitive (step 7).
+  - `tests/action/fixtures/{clean,findings,special}/` hold one `.cs` file each.
+  - Pester is not installed system-wide; with the copy under `.Tmp/p1/pester`, Scan, Install and ActionMetadata gave 33 passed, 1 skipped (that check). `Promote.Tests.ps1` was not run in review.
+- `Install-EncapsulateTool.ps1` matches this plan.
+
+## 1. Layout
+- `action.yml`: root composite, zero inputs, `shell: pwsh`, scripts resolved through `github.action_path`.
+- `scripts/encapsulate-action/`: `Install-EncapsulateTool.ps1`, `Invoke-EncapsulateScan.ps1`, `Move-ActionMajorTag.ps1`.
+- `tests/action/*.Tests.ps1` (Pester 5), `tests/action/fixtures/{clean,findings}/` (`.cs` inputs).
+- `.github/workflows/action-verify.yml` (new: `pull_request`, push to `main`, `workflow_call(ref)`).
+- `.github/workflows/publish-encapsulate.yml` (extended: `route`, `verify-action`, `promote` jobs; NuGet `publish` steps and permissions unchanged).
+- `README.md`, CLI README link, `.gitignore` (`.Tmp/`).
+
+`action-verify.yml` stays separate because PR checks and release verification both run it (owner pin 2; justify in the PR). No `action-release.yml`: the release trigger already lives in `publish-encapsulate.yml` (issue section 3).
+
+## 2. Sibling flow
+`publish-encapsulate.yml`: `release: published` -> ubuntu -> setup-dotnet -> test -> publish.
+
+| Sibling | This plan | Reason |
+|---|---|---|
+| Every published release publishes | `route` classifies the tag first | Action and CLI releases share one trigger. |
+| `dotnet test` gate | Pester plus 3-OS fixture matrix | The product is scripts and a composite action. |
+| Publish a package | Move git ref `v1` | An action is distributed by ref. |
+| `setup-dotnet@v4` | Full-SHA pin in `action.yml` | Required by the issue. |
+
+## 3. Steps (tests first in each)
+1. **Preflight** (`ActionMetadata.Tests.ps1`): name, description at most 125 chars, branding, composite, no inputs, 40-hex pin with version comment, `shell: pwsh`, action-path script references, README `uses:` line.
+2. **Pin**: `actions/setup-dotnet` v5.4.0 = `26b0ec14cb23fa6904739307f278c14f94c95bf1` (`git ls-remote`, 2026-12-29; recheck at implementation), `dotnet-version: '10.0.x'`.
+3. **Install**: fresh directory under `RUNNER_TEMP`; own `NuGet.config` (`<clear/>`, nuget.org only); isolated package and HTTP caches; run from that directory; `dotnet tool install --tool-path`, no `--version`; record the installed version in the job summary; any failure fails the step.
+4. **Scan**: run the installed executable by absolute path with `GITHUB_WORKSPACE` as the single argument (`ProcessStartInfo.ArgumentList`).
+5. **Stream**: write `::stop-commands::<fresh GUID>`; copy the child's stdout and stderr byte streams live and concurrently into the **one** stdout stream (a single writer loop or `Stream.Synchronized`); drain both; in `finally`, add a newline only if the last byte written was not one, then `::<GUID>::`; exit with the tool's code. No decoding, no capture-and-replay, no independent stderr channel.
+6. **Verify** (`action-verify.yml`):
+   - Checks out the exact candidate (`inputs.ref`, else PR head SHA, else `github.sha`).
+   - Pester on ubuntu. Then ubuntu, windows, macos: root sparse checkout of the fixtures (caller workspace), second sparse checkout of `action.yml` and `scripts/` into `_action/` (contains no `.cs`), `uses: ./_action`.
+   - Cases: `findings` (exact paths, 1-based line and column, whole footer), `clean` (footer only), path with spaces and Unicode, second invocation in the same job, hostile caller `global.json` and `NuGet.config` plus a preinstalled global tool, and (Linux and macOS, generated at run time because Windows forbids `:`) a path beginning `::warning::`.
+   - A warning emitted after the scan must appear as an annotation and the scanned text must not. A follow-up job reads check-run annotations (`checks: read`).
+   - The matrix is OS x fixture case, so each scan sees only its own case's `.cs` files.
+   - `uses: ./_action` proves the wiring. A later step cannot read its log, so for exact output assertions run the install and scan scripts from `_action/` again, with the scan in a child `pwsh` redirected to a file. Add no test-only hook or action output.
+   - Also run the scan script once with a missing tool path (`continue-on-error`), then emit a warning: its annotation proves restoration after failure.
+   - Expected footer is a literal in the test, not a direct-run comparison (parity dropped, comment 8173512692).
+7. **Route** (inline pwsh step `route` in `publish-encapsulate.yml`):
+   - `workflow_dispatch` -> `cli`.
+   - Release not marked prerelease and tag matches `^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$` -> `cli`.
+   - Release not marked prerelease and tag matches `^action-v1\.(0|[1-9]\d*)\.(0|[1-9]\d*)$` -> `action`.
+   - Anything else -> `none` (neither publish nor promote).
+   - Match with `-cmatch` and use `[0-9]` in place of `\d`: PowerShell `-match` accepts `V1.0.0` and `Action-v1.0.0`. The same applies to the tag pattern in `Move-ActionMajorTag.ps1`.
+8. **Release verify**: `verify-action` calls `action-verify.yml` with `ref: github.sha`, when route is `action`. The calling job grants `contents: read` and `checks: read`, because a called workflow cannot raise its caller's permissions.
+9. **Promote** (`needs: verify-action`; only job with `contents: write`; `concurrency: action-v1`, no cancel; script checked out from `main` with full history and tags; `GH_TOKEN` and `GH_REPO` set, because `gh release view` runs outside `-RepoPath`). Any `gh` error, including "release not found" for another action tag on the current `v1` commit, stops the promotion for maintainer review. `Move-ActionMajorTag.ps1 -TargetTag -VerifiedSha -RepoPath`, per attempt:
+   1. Read `refs/tags/v1` from origin (ref object, may be absent).
+   2. Refuse unless the target tag still resolves to `VerifiedSha` and its GitHub release is published, not draft, not prerelease.
+   3. `v1` absent -> create. `v1` already at `VerifiedSha` -> no-op.
+   4. Otherwise map the current `v1` target to the highest stable `action-v1.*` tag on it with a published stable release; none -> stop and report. Move only if the new version is numerically higher.
+   5. Push with `--force-with-lease=refs/tags/v1:<observed object or empty>`. After a failed or ambiguous push re-read; if `v1` is at `VerifiedSha` succeed, else repeat from 1 once.
+   6. Write the previous and new SHA to the job summary.
+10. **Guarded manual rollback** (README, no workflow path): (a) mark the bad release as pre-release, so old runs and reruns fail check 9.2; (b) read `v1`; (c) push the previous SHA from the job summary with `--force-with-lease=refs/tags/v1:<read value>`; if the summary says `v1` was absent, delete `v1` with the same lease. Leave exact tags untouched. Rollback does not roll back the CLI.
+11. **Docs**: README usage (checkout then bare `uses: grandua/Digital-Worker-Demo@v1`), GitHub-hosted Linux/Windows/macOS, coverage and limits from the CLI guide, advisory findings, attribution, "free to use (source-available)" (no "open source", no AI-assistant references in new copy), approved imagery or a PR flag, release checklist (name availability, primary category, Developer Agreement, Marketplace selection, post-promotion caller check).
+
+## 4. Estimate and navigation map
+Re-estimate after descope: about 500 production, workflow and docs LOC plus about 550 test LOC. This is well above the issue's 120-185 plus 75-120; report measured actuals in the PR and do not add scope. Script LOC stays below 2000. Navigation map: `Docs/_Current/navigation-map-p1-encapsulate-action.md`.
+
+## 5. Assumptions
+- A. GitHub-hosted runners provide `pwsh`, Pester 5, `git`, `gh`.
+- B. The caller runs `actions/checkout` itself.
+- C. `GITHUB_TOKEN` and repository rules allow writing `refs/tags/v1`; check rules before release and report a conflict.
+- D. Redirected CLI output on Windows runners is UTF-8. Unverified; the exact-footer assertion proves it.
+
+## 6. Decisions and trade-offs
+- One ordered log stream: stderr arrives on the step's stdout, and chunks of the two may interleave mid-line. Bytes are unchanged, and nothing can follow the resume marker.
+- Latest stable CLI, unpinned (exact pinning is P2).
+- Findings never fail the action; setup, install and scanner errors do.
+- No highest-tag or default-branch ancestry gate (comment 8173565760). Monotonicity comes from the numeric comparison.
+- "Release is published and not prerelease" is the rollback hold. No new state file or variable.
+- Scripts only: no classes, statics or DI registrations.
+- GitHub keeps one pending run per concurrency group, so a third overlapping release can cancel a waiting promotion. `v1` stays safe; rerun the cancelled release.
+
+## 7. Scope
+- In: section 1.
+- Out: CLI changes, JSON, job-summary report formatting, annotations from findings, release creation, moving `v1` during implementation, Marketplace submission, workflow-dispatch rollback, any agent git write.
+
+## 8. Acceptance criteria
+- AC1: composite, zero inputs, pwsh, full-SHA pin, .NET `10.0.x`.
+- AC2: latest stable CLI from nuget.org only into a fresh directory; unaffected by caller SDK pin, NuGet config, global tools; works twice in one job; unavailable package fails visibly.
+- AC3: tool bytes unmodified; tool exit code preserved.
+- AC4: command-like output is data; command processing is restored after success and failure.
+- AC5: matrix passes on three OSes for the candidate and again for the release SHA before any `v1` move.
+- AC6: only stable `release.published` of `action-v1.*` can promote; `v1` never moves backward by automation.
+- AC7: only the promotion job writes repository contents.
+- AC8: descoped (automated rollback). Manual restore is documented and survives reruns.
+- AC9: action, prerelease, malformed and unrelated releases never publish to NuGet.
+- AC10: `dotnet test Encapsulate.slnx -c Release` passes; changed workflows pass `actionlint`; `action.yml` parses.
+
+## 9. Test cases
+Pester uses a stub `dotnet`, stub tool, stub `gh` and a local bare repository as origin; never the real remote. Shell-script stubs run on Linux and macOS; Windows is covered by the matrix.
+- Preflight: valid; description 125 passes, 126 fails; missing name or description; bad icon; bad color; non-composite; has inputs; tag ref; 39-char SHA; non-pwsh run step; README line missing.
+- Install: fresh directory per call; config has exactly one source; runs from that directory with no `--version`; hostile caller `global.json`; install non-zero fails; install zero but no executable fails.
+- Scan: exit 0, 2, 134; non-UTF-8 bytes; stderr lands between the markers on stdout, stderr empty; empty output; output with and without final newline; large output on both streams (no deadlock); workspace path with spaces and Unicode passed as one argument; markers differ between two runs; `::error::` line stays inside; tool fails to start or copy throws -> commands still restored.
+- Route: dispatch; `v1.0.1`; `action-v1.0.0`; `action-v1.10.0`; prerelease flag with stable tag; `v1`, `v1.0`, `v01.0.0`, `v1.0.0-rc.1`, `action-v1.0`, `action-v1.01.0`, `action-v2.0.0`, `action-v1.0.0-rc.1`, `foo`, `xv1.0.0`, `V1.0.0`, `Action-v1.0.0`, non-ASCII digits -> expected kind. The test extracts the `route` step's script from the workflow.
+- Promote: `v1` absent; higher minor; higher patch; `1.10.0` over `1.9.0`; same target -> no-op (also under a second tag); lower refused; unmapped `v1` refused; mapped tag without a stable release refused; annotated `v1`; target release prerelease, draft or missing refused; `gh` error fails; target tag no longer at `VerifiedSha` refused; one rejection then success; two rejections fail; push reports failure but ref updated -> success; competing newer `v1` between attempts -> refused; rerun after rollback (release marked prerelease) refused; summary has old and new SHA (`absent` on first promotion); two published tags on the `v1` commit compare against the higher; an unreleased sibling tag on that commit stops; wrongly cased target refused; target tag missing on origin refused.
+- Install additions: package and HTTP cache paths are inside the fresh directory; installed version appears in the job summary.
+- Scan additions: the tool receives exactly one argument equal to the workspace; each stream's bytes are intact without assuming cross-stream order.
+- Release gating: failed smoke job or unavailable package -> `promote` does not run (`needs:`; checked by review).
+
+## Cross-Class Concepts Glossary
+No classes, so no class-owned or cross-class concepts. `Docs/cross-class-concepts-glossary.md` does not exist; nothing to sync or create. Terms: *candidate* (revision verified before publication), *promotion* (CI move of `v1`), *rollback* (manual restore of `v1`).
+
+## 10. Architecture check and verdict
+`Docs/architecture.md` is absent. Script and YAML work, so OOP/RDM rules and `/crc-cards` do not apply; the Anti-Procedural Checklist has no subject (no classes, services or domain logic). Release integrity is designed in section 3; no separate design pass blocks implementation, per owner approval.
+
+---
+
+# Superseded draft: P1 Encapsulate GitHub Action (first corrected version)
+
+> **SUPERSEDED. Do not implement from this section or the one after it.** It contradicts the owner's approval (keeps workflow rollback). Kept as history.
+
+## 1. Layout
+- `action.yml`: root composite, zero inputs, `shell: pwsh`.
+- `scripts/encapsulate-action/Install-EncapsulateTool.ps1`, `Invoke-EncapsulateScan.ps1`, `Move-ActionMajorTag.ps1` (the three scripts).
+- `tests/action/*.Tests.ps1`: Pester 5.
+- `tests/action/fixtures/clean/` and `findings/`: `.cs` inputs only.
+- `.github/workflows/action-verify.yml` (PR, push, `workflow_call`), `action-release.yml` (new), `publish-encapsulate.yml` (one `if:` guard).
+- `README.md` (usage, exit contract, rollback), `.gitignore` adds `.Tmp/`.
+
+## 2. Corrections applied
+1. **Release published.** `action-release.yml` triggers on `release: published` where the tag matches `action-v*`. CI never creates a release; the owner creates the GitHub release manually. Tag push alone does not start promotion.
+2. **No automated rollback.** A verify failure or a refused promotion never moves `v1`. Rollback is only a manual `workflow_dispatch` from the default branch with an explicit older stable target.
+3. **Ref re-read after rejection.** A rejected `v1` push (stale lease) runs `git ls-remote` to re-read the current `v1` ref, re-runs every eligibility check, and only then retries. Never retry with the old SHA. At most one retry.
+4. **Reusable fixture, justified.** `action-verify` feeds the same `tests/action/fixtures` inputs to the ubuntu, windows and macos matrix, so parity is compared on identical input. Per-OS copies would drift and could hide a platform difference.
+5. **Three scripts, tested with Pester.** Install: fresh directory, isolated NuGet, install failure. Invoke: byte-exact replay, exit passthrough, stop-commands. Move: promotion and rollback rules against a local bare repo, never origin.
+
+## 3. Steps
+1. Preflight Pester (`ActionMetadata.Tests.ps1`): name, description at most 125 chars, branding, composite, no inputs, 40-hex pins, `shell: pwsh`, README `uses:` line.
+2. Pin `actions/setup-dotnet` and `actions/checkout` to full SHAs via `git ls-remote` (peeled for annotated tags). `dotnet-version: '10.0.x'`.
+3. Install (`Install-EncapsulateTool.ps1`): fresh unique directory under `$RUNNER_TEMP`, `nuget.config` with `<clear/>` and nuget.org only, isolated `NUGET_PACKAGES` and `NUGET_HTTP_CACHE_PATH`, run from that directory, no `--version`. Log the installed version to the job summary.
+4. Scan (`Invoke-EncapsulateScan.ps1`): `System.Diagnostics.Process`, working directory `$GITHUB_WORKSPACE`, no arguments. Copy both streams concurrently as bytes; record exit code.
+5. Output: `::stop-commands::<GUID>`, replay captured bytes to stdout/stderr, newline only if missing, `::<GUID>::`, then `exit $code`. Resume commands even if replay throws.
+6. Verify (`action-verify.yml`, ubuntu, windows, macos x clean and findings): sparse checkout of `tests/action/fixtures/<case>` as caller workspace; sparse checkout of the ref under test into `_action/` (`action.yml`, `scripts/`); run `uses: ./_action`; compare stdout, stderr and exit with a direct run of the installed tool; assert expected finding lines. Failure stops here.
+7. Release routing (`action-release.yml`, on `release: published`, tag `action-v*`): verify every matching tag. Only a stable tag (`action-v1.MINOR.PATCH`, no suffix) reachable from the default branch may move `v1`. Others are candidates: verify only.
+8. Promotion (`Move-ActionMajorTag.ps1`, `contents: write` on this job only, `concurrency: action-v1` without cancel, `fetch-depth: 0`, script read from the default branch): refuse unless the version is strictly higher than the current `v1`, is the highest stable `action-v1.*`, and the current `v1` commit is an ancestor. Create `v1` if absent; refuse if `v1` points to no stable action tag. Push with `--force-with-lease=refs/tags/v1:<old sha or empty>`. On rejection, apply correction 3. Record old and new SHA in the job summary.
+9. Rollback: manual `workflow_dispatch` of `action-release.yml` with a target tag, refused from any ref but the default branch. Target must be an existing stable `action-v1.*` lower than current `v1`. It passes the same verify workflow and the same promotion job with `-Rollback`. No automatic rollback anywhere.
+10. Publish guard: `if: github.event_name == 'workflow_dispatch' || startsWith(github.event.release.tag_name, 'v')` on the `publish` job in `publish-encapsulate.yml`.
+11. Docs and ignore: README usage and contract, CLI README link, `.Tmp/` in `.gitignore`.
+
+## 4. Estimate and navigation map
+About 450 to 500 LOC, above 200. `/navigation-map` is required: update `Docs/_Current/navigation-map-p1-encapsulate-action.md` and reference it from this HLP; the navigation map back-references this HLP.
+
+## 5. Assumptions
+- A. GitHub-hosted runners with `pwsh`, Pester 5 and `git`.
+- B. The caller runs `actions/checkout` itself.
+- C. `GITHUB_TOKEN` can move `v1`. Unverified when the target changes workflow files; prove on the first promotion.
+- D. The default branch is the release history.
+
+## 6. Decisions and trade-offs
+- Zero inputs: always scans `GITHUB_WORKSPACE`.
+- Latest stable CLI, unpinned: rolling back `v1` does not roll back the CLI.
+- Findings do not fail the action; the exit code mirrors the tool. Install failure fails the step.
+- Unreadable files are skipped by the CLI with exit 0; documented.
+- Stream interleaving between stdout and stderr is not preserved; each stream is byte-exact.
+- Re-running a rolled-back release satisfies the promotion guard again; fix forward with a higher version.
+
+## 7. Scope
+- In: the section 1 layout, the three scripts, the verify and release workflows, the publish guard, docs.
+- Out: CLI logic, NuGet publishing steps, release creation, Marketplace submission (owner), `skills/encapsulate`, any git write by an agent.
+
+## 8. Acceptance criteria
+- AC1: root `action.yml` composite, zero inputs, `shell: pwsh`, full-SHA pins, .NET `10.0.x`.
+- AC2: installs the latest stable CLI into a fresh temp directory from nuget.org only, isolated cache; works twice in one job.
+- AC3: each stream byte-identical to the tool's; exit code is the tool's.
+- AC4: `::` text in output is not executed as a command.
+- AC5: fixture matrix passes on Linux, Windows and macOS before any `v1` move.
+- AC6: only an eligible higher stable `action-v1.*` promotes `v1`; CLI `v*` tags never touch it.
+- AC7: `v1` written only by the promotion job, including rollback.
+- AC8: rollback reaches only an older stable action tag that passes verification.
+- AC9: no workflow creates a release; a release tagged `action-*` does not publish to NuGet.
+- AC10: `action-release` never creates a release.
+- AC11: failed verification or refused promotion leaves `v1` unchanged; no automatic rollback.
+- AC12: after a rejected push, `v1` is re-read before any retry.
+
+## 9. Test cases (Pester; promotion against a local bare repo, never origin)
+- Preflight: valid passes; description 125 passes, 126 fails; bad icon; bad colour; missing name; non-composite; has inputs; unpinned or 39-char SHA; non-pwsh step; README line missing.
+- Install: fresh directory per call; hostile caller `global.json` and `NuGet.Config` ignored; install failure gives non-zero.
+- Scan (stub tool): exit 0, 2 and 134 passed through; non-UTF-8 bytes unchanged; stderr only; large streams with no deadlock; no trailing newline; `::error::` stays between stop and resume; replay throws still resumes commands; working directory is the workspace.
+- Tag class: `action-v1.0.0` and `action-v1.10.0` eligible; `-rc.1`, off-branch, `action-v2.0.0` candidate; `v1.0.1`, `action-v1.0`, `action-v1.01.0` not action versions.
+- Promote: no `v1` creates; higher descendant moves; `1.10.0` over `1.9.0`; same version no-op; lower refused; not highest refused; not descendant refused; untagged `v1` refused; stale lease rejected then re-read.
+- Rollback: older stable moves; current, newer, missing or candidate target refused; no `v1` refused.
+- Matrix: clean gives footer and exit 0; findings give FE and PO lines and exit 0; parity with a direct run on three OSes.
+- Publish guard: checked by review (one declarative line).
+
+## 10. Verdict
+Over 200 LOC with release-integrity logic: run `/plan-and-design` after the user checkpoint, then TDD in section 3 order. Checkpoint: approve the publish guard line and confirm release routing is steps 7, 8 and 10.
+
+---
+
+# High-Level Plan: P1 Encapsulate GitHub Action (prior version, retained)
+
+> **SUPERSEDED. Do not implement from this section.**
+
+Status: planning only, reviewed with `/review-high-level-plan`. No action code, workflow, tag, release, or git write has been made. Next step is the user checkpoint in §8, then a formal `/plan-and-design`.
+
+## 0. Assessment (repo inspection)
+
+- CLI: `EncapsulateCli/Encapsulate` (`PackageId` DigitalWorker.EncapsulateCLI, 1.0.1, command `encapsulate`, net10.0). NuGet.org lists stable 1.0.0 and 1.0.1.
+- Exit contract (`Program.cs`): `0` on a completed scan, with or without findings; `2` on usage error or missing path; a runtime code on an unhandled exception. With zero inputs the action always scans a directory, so `2` cannot occur.
+- A directory scan silently skips unreadable files and exits `0` (`SourceTree.TryRead`; reproduced as uid 1000).
+- Output: stdout holds `path:` headers, smell lines, then an attribution footer (printed even with no findings; the CLI README's "prints nothing" is stale). Source text is never echoed. Stderr carries only usage, path and crash text.
+- Install behaviour (reproduced): `dotnet tool install` without `--version` installs the latest stable; a second install into the same `--tool-path` exits 0 and keeps the old version; running it under a caller `global.json` pinning an absent SDK fails (exit 155).
+- `.github/workflows/publish-encapsulate.yml` publishes to NuGet on **every** `release: published`, whatever the tag. A Marketplace release for `action-v1.0.0` would trigger it.
+- Tags: only CLI tag `v1.0.1` (`74b3206`), which contains no `action.yml`. No `action-v*` or `v1` tag exists.
+- No root `action.yml`. `.Tmp/` is not in `.gitignore`.
+
+### Locked requirements
+Latest stable CLI; action versions are `action-vX.Y.Z` starting at `action-v1.0.0`, independent of CLI `v*` tags; only the CI promotion job updates `v1`; isolated install; fixture verification; rollback.
+
+## 1. Target Layout
+
+```
+action.yml                              root composite, zero inputs, pwsh
+scripts/encapsulate-action/
+  Install-EncapsulateTool.ps1           isolated install of latest stable
+  Invoke-EncapsulateScan.ps1            scan, byte-exact capture and replay, exit passthrough
+  Move-ActionMajorTag.ps1               the only writer of v1 (promote and rollback)
+.github/workflows/
+  action-verify.yml                     PR/push and workflow_call(ref): preflight, script tests, fixture matrix
+  action-release.yml                    action-v* tag push, or dispatch for rollback: verify, then move v1
+  publish-encapsulate.yml               (changed) skip releases that are not CLI v* tags
+tests/action/
+  *.Tests.ps1                           Pester, table style
+  fixtures/clean/ findings/             .cs inputs only, no golden output files
+README.md                               usage, output and exit contract, rollback
+EncapsulateCli/Encapsulate/README.md    link to the action
+.gitignore                              add .Tmp/
+```
+
+Caller flow: `uses: grandua/Digital-Worker-Demo@v1` → `actions/setup-dotnet` → install under `$RUNNER_TEMP` → scan `$GITHUB_WORKSPACE` → exit with the tool's code.
+
+### Most similar existing flow
+`publish-encapsulate.yml` (release trigger → ubuntu → setup-dotnet → test → publish). There is no `Docs/cross-class-concepts-glossary.md`.
+
+| Sibling step | This plan | Why it diverges |
+|---|---|---|
+| Trigger `release: published` | `action-v*` tag push | No release may be created by CI; action and CLI versions are independent. |
+| `setup-dotnet@v4` | Same action, full SHA | Required pinning. |
+| `dotnet test` gate | Pester plus 3-OS fixture matrix | The product is scripts and a composite action. |
+| Publish to NuGet | Move `v1` | The action is distributed by git ref. |
+| `workflow_dispatch` | Reused for rollback | Same mechanism. |
+
+## 2. Steps (tests first in each)
+
+1. **Preflight** (`ActionMetadata.Tests.ps1`): `name` present, `description` ≤ 125 chars, `branding` icon and color from the allowed list, `runs.using: composite`, no `inputs`, every `uses:` pinned to 40 hex chars, every `run:` step `shell: pwsh`, README has the exact `uses:` line. Marketplace name uniqueness is a one-time owner check: a CI lookup would fail on our own listing after publication.
+2. **Pin tooling**: resolve full SHAs with `git ls-remote` for `actions/setup-dotnet` and `actions/checkout` (use the peeled SHA for annotated tags). `dotnet-version: '10.0.x'`.
+3. **Install**: make a fresh unique directory under `$RUNNER_TEMP`; write a `nuget.config` with `<clear/>` and nuget.org only; point `NUGET_PACKAGES` and `NUGET_HTTP_CACHE_PATH` inside it; **run from that directory** (avoids the caller's `global.json`): `dotnet tool install DigitalWorker.EncapsulateCLI --tool-path <dir>/tool --configfile <dir>/nuget.config`. No `--version` and no custom feed query. Log the installed version from `dotnet tool list --tool-path` to the job summary.
+4. **Scan**: start the tool with `System.Diagnostics.Process`, working directory `$GITHUB_WORKSPACE`, no arguments. Copy both `BaseStream`s concurrently to files (no text decoding), and record the exit code.
+5. **Output**: write `::stop-commands::<GUID>`, flush, replay the captured bytes to the matching stdout/stderr streams, add a newline only if the output does not end with one, write `::<GUID>::`, then `exit $code`. Resume commands even if replay throws.
+6. **Verify** (`action-verify.yml`, ubuntu, windows, macos × clean, findings): first, a sparse checkout of only `tests/action/fixtures/<case>` forms the caller workspace, so the repo's other `.cs` files are absent. Then a second checkout puts the ref under test in `_action/`, sparse (`action.yml`, `scripts/`), so it adds no `.cs` files to the scan. Run `uses: ./_action`, then compare the captured stdout, stderr and exit with a direct run of the installed tool in the same workspace, and assert the expected finding lines. This parity check keeps working when a newer CLI changes its footer or wording.
+7. **Release routing** (`action-release.yml`): push of `action-v*`. All matching tags are verified. Only a tag that is stable (`action-v1.MINOR.PATCH`, no suffix) and reachable from the default branch is eligible to move `v1`. Prerelease, off-branch and other-major tags are candidates: verify only.
+8. **Promotion** (`Move-ActionMajorTag.ps1`, `contents: write` on this job only, `concurrency: action-v1` with no cancel, `fetch-depth: 0`, script taken from the default branch, not from the tag): refuse unless the version is strictly higher than the one `v1` points to, is the highest stable `action-v1.*`, and the current `v1` commit is an ancestor of it. If `v1` is absent, create it. If `v1` points to no stable action tag, refuse. Push with `--force-with-lease=refs/tags/v1:<old sha or empty>`. Record old and new SHA in the job summary.
+9. **Rollback**: dispatch `action-release.yml` with a target tag; the job refuses a dispatch from any ref but the default branch. The target must be an existing stable `action-v1.*` lower than current `v1`. It passes through the same verify workflow, then the same promotion job and script with `-Rollback`. No manual push.
+10. **Publish guard**: add `if: github.event_name == 'workflow_dispatch' || startsWith(github.event.release.tag_name, 'v')` to the `publish` job.
+11. **Docs and ignore**: README usage and contract, CLI README link, `.Tmp/` in `.gitignore`.
+
+## 3. Assumptions
+
+- A. GitHub-hosted runners with `pwsh`, Pester 5 and `git`.
+- B. The caller runs `actions/checkout` itself.
+- C. `GITHUB_TOKEN` can move `v1`. Unverified when the target changes workflow files; prove it on the first promotions.
+- D. The default branch is the release history.
+
+## 4. Decisions and Trade-offs
+
+- **Zero inputs**: always scans `GITHUB_WORKSPACE`; no subdirectory or exclusion support.
+- **Latest stable CLI, unpinned**: rolling back `v1` does not roll back the CLI. A bad CLI release is fixed by publishing a newer CLI.
+- **Findings do not fail the action**: the exit code mirrors the tool. Install failure fails the step.
+- **Unreadable files** are skipped by the CLI with exit 0; the action does not change that. Documented.
+- **Stdout/stderr ordering**: each stream is byte-exact; interleaving between them is not preserved. The runner reads them separately, so `stop-commands` issued on stdout is not strictly ordered against stderr. Accepted for a path or crash message.
+- **Non-ASCII on Windows**: the redirected CLI may emit code-page bytes (not verified). The action passes on whatever the tool wrote.
+- **Re-running a rolled-back release** would satisfy the promotion guard again. After a rollback, fix forward with a higher version.
+- **Publish workflow** changes by one `if:` line; without it an action release publishes the CLI.
+- **Script work**: per the workflow rule, no OOP/RDM/crc-cards; no classes, statics or DI registrations.
+- **LOC estimate**: about 450 to 500 (action.yml ~30, scripts ~150, workflows ~130, tests ~150, docs ~30).
+
+## 5. Scope
+
+- In: the §1 layout.
+- Out: CLI logic and rules, NuGet publishing steps, release creation, Marketplace submission (manual, owner), `skills/encapsulate`, any git write by an agent.
+
+## 6. Acceptance Criteria
+
+- AC1: root `action.yml`, composite, zero inputs, `shell: pwsh`, full-SHA pins, .NET `10.0.x`.
+- AC2: installs the latest stable CLI into a fresh temp directory, using only nuget.org and an isolated cache; unaffected by caller `NuGet.Config`, `global.json`, manifests or global tools; works when used twice in one job.
+- AC3: each stream is byte-identical to the tool's own, and the exit code is the tool's.
+- AC4: `::` text in output is not executed as a command.
+- AC5: fixture matrix passes on Linux, Windows and macOS before any `v1` move.
+- AC6: only an eligible higher stable `action-v1.*` promotes `v1`; CLI `v*` tags never touch it.
+- AC7: `v1` is written only by the promotion job, including rollback.
+- AC8: rollback reaches only an older stable action tag that passes verification.
+- AC9: no workflow creates a release; a release tagged `action-*` does not publish to NuGet.
+
+## 7. Test Cases (Pester; promotion runs against a local bare repo, never origin)
+
+| Area | Input → expected |
+|---|---|
+| Preflight | valid → pass; description 125 → pass, 126 → fail; bad icon; bad color; missing name; non-composite; has `inputs`; unpinned or 39-char SHA; non-pwsh step; README line missing |
+| Install | fresh directory per call; runs under isolated dir with a hostile caller `global.json` and `NuGet.Config` → succeeds; install failure → non-zero |
+| Scan (stub tool) | exit 0, 2, 134 passed through; non-UTF-8 bytes unchanged; stderr only; both streams large (no deadlock); no trailing newline; `::error::` line stays between stop and resume; replay throws → commands resumed; working directory = workspace |
+| Tag class | `action-v1.0.0`, `action-v1.10.0` → eligible; `-rc.1`, off-branch, `action-v2.0.0` → candidate; `v1.0.1`, `action-v1.0`, `action-v1.01.0` → not an action version |
+| Promote | no `v1` → create; higher descendant → move; `1.10.0` over `1.9.0`; same version → no-op; lower → refuse; not highest → refuse; not descendant → refuse; untagged `v1` → refuse; stale lease → push fails |
+| Rollback | older stable → move; current, newer, missing or candidate target → refuse; no `v1` → refuse |
+| Matrix | clean → footer, exit 0; findings → FE and PO lines, exit 0; parity with direct run on three OSes |
+
+Publish guard is checked by review: it is one declarative line.
+
+## Cross-Class Concepts Glossary
+
+No class-owned or cross-class concepts: scripts and YAML only. `Docs/cross-class-concepts-glossary.md` does not exist, so nothing is synced or created. Terms used once each: *candidate* (verify only), *promotion* (CI move of `v1`), *rollback* (promotion job moving `v1` back).
+
+## 8. User Checkpoint (required before implementation)
+
+1. Go-ahead for `/plan-and-design` on this plan.
+2. Approve the one-line guard in `publish-encapsulate.yml`.
+3. Confirm "stable release routing based on history" means §2 steps 7, 8 and 10.
+
+Owner actions, not agent work: push `action-v1.0.0` after merge; publish the Marketplace listing (a manual release); add a tag ruleset protecting `v1` if it can exempt the Actions job (unverified; otherwise "only CI writes `v1`" is a team rule, not enforced).
+
+## 9. Navigation Map
+
+`Docs/_Current/navigation-map-p1-encapsulate-action.md` (back-references this plan). `Docs/_Current/navigation-map.md` belongs to another plan.
+
+## 10. Verdict
+
+Over 200 LOC with release-integrity logic: run `/plan-and-design` after the checkpoint, then TDD in the §2 order.
+
+---
+
 # High-Level Plan: smell-detection fixes (Encapsulate CLI)
 
 Full plan: `Docs/_Current/plan.md`. Summary:

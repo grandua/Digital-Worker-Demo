@@ -22,6 +22,30 @@ The CLI was implemented by the DigitalWorker Agent **in a single shot and worked
 
 Verify with `dotnet build Encapsulate.slnx` and `dotnet test Encapsulate.slnx`. Install via NuGet: `dotnet tool install -g DigitalWorker.EncapsulateCLI` ([NuGet package](https://www.nuget.org/packages/DigitalWorker.EncapsulateCLI) · [User Guide](https://agiledigitalworker.com/user-guide/#encapsulate-cli)), or install the AI agent skill: `npx skills add grandua/Digital-Worker-Demo --skill encapsulate`. See [`EncapsulateCli/Encapsulate/README.md`](EncapsulateCli/Encapsulate/README.md) for usage and detection rules, and [`LICENSE`](LICENSE) for the Agile Design LLC Source-Available License (based on PolyForm Internal Use License 1.0.0).
 
+#### GitHub Action
+
+Scan the repository in CI with the composite action on GitHub-hosted Linux, Windows or macOS runners. Check out the repository first, then use the action:
+
+```yaml
+steps:
+  - uses: actions/checkout@v4
+  - uses: grandua/Digital-Worker-Demo@v1
+```
+
+- **Zero inputs.** The action installs the latest stable `DigitalWorker.EncapsulateCLI` from nuget.org into a fresh directory, then scans `GITHUB_WORKSPACE`. The output is the CLI's output, unmodified.
+- **Advisory findings and exit code.** Findings never fail the step. Setup, install and scanner errors do, and the step exits with the tool's exit code.
+- **Output is data.** Workflow command text in the scanned output (for example `::error::`) is printed, not executed.
+- **Versions.** `v1` advances to a higher stable `action-v1.MINOR.PATCH` release after verification. Pin a full commit SHA to fix the action code; every run still installs the latest stable CLI.
+- **Coverage and limits.** The CLI scans C# (`.cs`) files only and applies the rules and limits in [`EncapsulateCli/Encapsulate/README.md`](EncapsulateCli/Encapsulate/README.md): semantic analysis is best-effort, receiver grouping is text-based, hidden/`bin/`/`obj/` files are included, and findings are deterministic structural reports rather than design judgement. Unreadable files are skipped with exit code 0.
+
+The action is free to use (source-available). The CLI prints its attribution after every completed scan; a clean scan prints only that footer.
+
+Maintainer notes:
+
+- **Release.** Confirm that **Action verify** passed on the exact candidate commit before publishing. For the first release, use `action-v1.0.0`. Confirm the name is available, accept the GitHub Developer Agreement if prompted, select **Publish this Action to the GitHub Marketplace**, and choose **Code quality** as the primary category. Publish as a stable release. The release workflow reruns verification before promoting `v1`.
+- **Rollback (manual).** Cancel queued and in-progress promotion runs, then mark the withdrawn release and any later releases you are rolling back as prereleases so reruns cannot promote them. Read the current remote ref with `git ls-remote origin refs/tags/v1` and use the previous verified commit from the promotion summary: `git push --force-with-lease=refs/tags/v1:<observed ref SHA> origin <previous commit SHA>:refs/tags/v1`. If the lease fails, stop and recheck the remote state. Leave exact release tags untouched. Rollback restores the action code; the action still installs the current stable CLI.
+- **After promotion.** Run a caller workflow with `uses: grandua/Digital-Worker-Demo@v1` and confirm the scan step passes.
+
 ### Scientific Calculator (Multi-Platform Application)
 
 Features true OOP / Rich Domain Model architecture. ~2,000 LOC across 46 files with 230 domain unit tests. Production domain code achieves **99.6% line coverage** and **95.4% branch coverage** (only 4 lines and 15 branches uncovered across the entire domain). Mutation testing (Stryker.NET) scores **92.9%** on the domain logic (324 mutants, 263 unit tests). The MAUI presentation shell has very low cyclomatic complexity (little to test there due to Clean Architecture) and is not Stryker-measurable (Blazor/Razor unsupported), so the worst-case all-code mutation score is **66.6%** — almost certainly much higher.

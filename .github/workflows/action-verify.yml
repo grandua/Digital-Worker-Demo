@@ -1,0 +1,168 @@
+name: Action verify
+
+# Verifies the composite action at action.yml on three OS runners with fixture workspaces.
+# Called by publish-encapsulate.yml with ref: github.sha before any v1 move.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_call:
+    inputs:
+      ref:
+        description: Commit to verify. Empty means the pull request head or github.sha.
+        type: string
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  pester:
+    name: Pester (ubuntu)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout candidate
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.event.pull_request.head.sha || github.sha }}
+
+      - name: Run Pester
+        shell: pwsh
+        run: |
+          Import-Module Pester -MinimumVersion 5.0.0
+          $config = New-PesterConfiguration
+          $config.Run.Path = 'tests/action'
+          $config.Run.PassThru = $true
+          $config.Output.Verbosity = 'Detailed'
+          $result = Invoke-Pester -Configuration $config
+          if ($result.FailedCount -gt 0 -or $result.TotalCount -eq 0) { exit 1 }
+
+  fixtures:
+    name: Fixture ${{ matrix.case }} (${{ matrix.os }})
+    needs: pester
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        case: [clean, findings]
+    steps:
+      - name: Checkout caller workspace (fixture only)
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.event.pull_request.head.sha || github.sha }}
+          sparse-checkout: tests/action/fixtures/${{ matrix.case }}
+          sparse-checkout-cone-mode: false
+
+      - name: Checkout action under test into _action
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.event.pull_request.head.sha || github.sha }}
+          path: _action
+          sparse-checkout: |
+            action.yml
+            scripts
+          sparse-checkout-cone-mode: false
+
+      - name: Add hostile caller files
+        shell: pwsh
+        run: |
+          Set-Content -LiteralPath global.json -Value '{ "sdk": { "version": "1.0.0" } }' -Encoding utf8NoBOM
+          Set-Content -LiteralPath NuGet.config -Value '<configuration><packageSources><add key="bogus" value="https://invalid.example/nuget" /></packageSources></configuration>' -Encoding utf8NoBOM
+
+      - name: Preinstall a shadowing global encapsulate tool
+        shell: pwsh
+        run: |
+          $globalTools = Join-Path $env:RUNNER_TEMP 'preinstalled-global-tools'
+          New-Item -ItemType Directory -Force -Path $globalTools | Out-Null
+          $script = "#!/bin/sh`necho PRECEDENCE-LEAK-FROM-GLOBAL-TOOL`nexit 9`n"
+          $unix = Join-Path $globalTools 'encapsulate'
+          [IO.File]::WriteAllText($unix, $script)
+          if (-not $IsWindows) { & /bin/chmod +x $unix }
+          [IO.File]::WriteAllText((Join-Path $globalTools 'encapsulate.cmd'), "@echo PRECEDENCE-LEAK-FROM-GLOBAL-TOOL`r`n@exit /b 9`r`n")
+          Add-Content -LiteralPath $env:GITHUB_PATH -Value $globalTools
+          $env:PATH = "$globalTools$([IO.Path]::PathSeparator)$env:PATH"
+
+      - name: Run action
+        uses: ./_action
+
+      - name: Add a findings file under a path with spaces and Unicode
+        if: matrix.case == 'findings'
+        shell: pwsh
+        run: |
+          $directory = 'Path with spaces é'
+          [void][IO.Directory]::CreateDirectory((Join-Path $PWD $directory))
+          Copy-Item tests/action/fixtures/findings/Order.cs -Destination "$directory/Order.cs"
+          Remove-Item tests/action/fixtures/findings/Order.cs
+          if ($IsLinux -or $IsMacOS) {
+            Copy-Item "$directory/Order.cs" -Destination './::warning::scanner-output-marker.cs'
+          }
+
+      - name: Run action again in the same job
+        uses: ./_action
+
+      - name: Capture exact output with a direct run
+        shell: pwsh
+        run: |
+          $env:GITHUB_OUTPUT = $null
+          $tool = & "$PWD/_action/scripts/encapsulate-action/Install-EncapsulateTool.ps1" | Select-Object -Last 1
+          $child = Join-Path $env:RUNNER_TEMP 'capture.txt'
+          pwsh -NoProfile -File "$PWD/_action/scripts/encapsulate-action/Invoke-EncapsulateScan.ps1" -ToolPath $tool > $child
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $lines = [IO.File]::ReadAllLines($child, [Text.UTF8Encoding]::new($false))
+          $body = $lines[1..($lines.Length - 2)] -join "`n"
+          $expectedFooter = @(
+            '---'
+            'Ship 4–6× faster than regular AI on day one — and keep pulling away at month 12.'
+            'Stop paying cleanup tax for AI slop by minute 10: read-only PR audits (DW Reviewer) or autonomous clean PRs (DW Agent — built this CLI).'
+            'Free trial, no card: https://agiledigitalworker.com'
+          ) -join "`n"
+          if (-not $body.EndsWith($expectedFooter, [StringComparison]::Ordinal)) { throw 'attribution footer differs' }
+          if ('${{ matrix.case }}' -eq 'findings') {
+            if (-not $body.Normalize().Contains("Path with spaces é/Order.cs:`n  Feature Envy (11, 40)`n  Feature Envy (13, 67)`n  Primitive Obsession (13, 67)")) { throw 'expected findings block missing' }
+            if (($IsLinux -or $IsMacOS) -and -not $body.Contains('::warning::scanner-output-marker.cs:')) { throw 'command-like filename missing from scan output' }
+            if ($body.Contains('PRECEDENCE-LEAK-FROM-GLOBAL-TOOL')) { throw 'a preinstalled global tool controlled the scan' }
+          } elseif ($body -cne $expectedFooter) {
+            throw 'clean fixture emitted more than the attribution footer'
+          }
+
+      - name: Restore after a failed scan
+        id: failed-scan
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $env:GITHUB_OUTPUT = $null
+          $tool = & "$PWD/_action/scripts/encapsulate-action/Install-EncapsulateTool.ps1" | Select-Object -Last 1
+          $env:GITHUB_WORKSPACE = Join-Path $env:RUNNER_TEMP 'missing-workspace'
+          & "$PWD/_action/scripts/encapsulate-action/Invoke-EncapsulateScan.ps1" -ToolPath $tool
+
+      - name: Warning after the scan
+        shell: pwsh
+        run: |
+          if ('${{ steps.failed-scan.outcome }}' -ne 'failure') { throw 'expected scan failure' }
+          Write-Output "::warning::after-scan-marker-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.os }}-${{ matrix.case }}"
+
+  annotations:
+    name: Annotations after scan
+    needs: fixtures
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      checks: read
+    steps:
+      - name: Confirm the marker annotation exists and scanned text is absent
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ inputs.ref || github.event.pull_request.head.sha || github.sha }}
+        run: |
+          gh api "repos/${GITHUB_REPOSITORY}/commits/${SHA}/check-runs" --paginate --jq '.check_runs[].output.annotations_url' | while read -r url; do
+            [ -n "$url" ] && gh api "$url" --jq '.[].message'
+          done > annotations.txt
+          for os in ubuntu-latest windows-latest macos-latest; do
+            for case in clean findings; do
+              grep -Fq "after-scan-marker-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${os}-${case}" annotations.txt || exit 1
+            done
+          done
+          if grep -q 'scanner-output-marker' annotations.txt; then echo 'scanned text leaked into annotations'; exit 1; fi

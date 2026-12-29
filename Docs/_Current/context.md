@@ -720,3 +720,96 @@ Research complete. Only `Docs/_Current/context.md` was written (this appended se
 - The clarification at the beginning of this document supersedes historical contradictory recommendations and examples, including distinct-member thresholds, excluding owned receivers, PO automatically excluding `this`/`base`, and default generated/hidden-directory exclusions. Repeated occurrences count; matching receiver expressions suffice without runtime identity or alias analysis. The C2-C4 choices remain plan approval checkpoints, not additional clarified requirements.
 - Existing sections 7 and 12 contain the two-level repository dependency map and relevant source examples; no existing detector was found. Microsoft's syntax model documentation confirms syntax trees preserve source structure even for malformed code: https://learn.microsoft.com/en-us/dotnet/csharp/roslyn-sdk/work-with-syntax. Semantic binding remains best-effort when references or symbols are unavailable.
 - The plan's verification command at `prompt.md:66` names `Encapsulate/Encapsulate.slnx`, whereas its placement at `prompt.md:19` and `:67` names root `Encapsulate.slnx`. Reconcile the path before verification; this is a plan inconsistency, not a separate human approval checkpoint.
+
+## 16. Research update — P1 Encapsulate GitHub Action
+
+**Workflow:** `/research-context` (WorkflowsMcp-http), session `533aa1f9ba524a8daa64b38bb69ae88c`.
+**Status:** complete — 9/9 steps; workflow status reported `complete`.
+**Scope:** research only. `Docs/_Current/prompt.md` §P1 is the task reference; `Docs/_Current/navigation-map-p1-encapsulate-action.md` is the matching existing navigation map. This section adds P1 evidence without modifying either file.
+
+### 16.1 Current repository facts
+
+- CLI is at `EncapsulateCli/Encapsulate`; `Encapsulate.csproj` targets `net10.0`, is a .NET tool (`ToolCommandName=encapsulate`), and packages `DigitalWorker.EncapsulateCLI` version `1.0.1`.
+- NuGet.org package page currently lists stable `1.0.1` and `1.0.0`, with `1.0.1` latest; package targets .NET 10.0 and has no package dependencies.
+- Current `.github/workflows/publish-encapsulate.yml` triggers on `workflow_dispatch` and every published release. It uses `actions/checkout@v4`, `actions/setup-dotnet@v4` with `10.0.x`, tests `Encapsulate.slnx`, packs `EncapsulateCli/Encapsulate/Encapsulate.csproj`, then invokes `NuGet/login@v1` and pushes to NuGet.org.
+- Local tag listing and `git ls-remote --tags origin` show CLI tag `v1.0.1` only; there is no `action-v*` or `v1` tag. `git log` shows CLI tag commit `74b3206` and the publish workflow history.
+- No root `action.yml`, action scripts, action-specific workflows, Pester tests, or fixtures are present in this worktree. The action plan and navigation map are present. `Docs/cross-class-concepts-glossary.md` is absent. `.gitignore` does not ignore `.Tmp/`.
+- The worktree already has user-authored changes in `Docs/_Current/prompt.md` and an untracked `Docs/_Current/navigation-map-p1-encapsulate-action.md`; those were inspected and preserved.
+
+### 16.2 Existing code and reusable contracts
+
+- `EncapsulateCli/Encapsulate/Program.cs`: `public static int Main(string[] args)` delegates to `Run(args, Console.Out, Console.Error)`; `public int Run(IReadOnlyList<string> args, TextWriter output, TextWriter error)` checks argument count, creates `SourceTree`, and routes missing paths to stderr/exit 2. `Scan(SourceTree, TextWriter)` renders findings, writes the attribution footer, and returns 0.
+- `EncapsulateCli/Encapsulate/Data/SourceTree.cs`: `public static SourceTree FromArguments(IReadOnlyList<string> arguments)` defaults to CWD; `public bool Exists`; `public IReadOnlyList<SourceFile> ReadSources()`. `EncapsulateCli/Encapsulate/Presentation/Report.cs` renders file-grouped findings.
+- `EncapsulateCli/Encapsulate/README.md` documents invocation, grouped paths, 1-based line/column, footer/output behavior, and exit contract: successful scans (findings or clean) return 0; invalid arguments/path return 2. It documents inaccessible directory entries as skipped, and source read failures for a single-file input are unhandled.
+- For the action, scan execution must use `$GITHUB_WORKSPACE` as the working directory and no positional path, which invokes the existing CLI's CWD-recursive scan. CLI process stdout includes an attribution footer even when there are no findings; stderr contains error text only. It does not echo scanned source.
+
+### 16.3 Official documentation and implementation implications
+
+- GitHub composite action guide: https://docs.github.com/en/actions/sharing-automations/creating-actions/creating-a-composite-action — root `action.yml` metadata declares `runs.using: composite`; each `run` step explicitly declares a shell. Local action use is supported.
+- GitHub security hardening: https://docs.github.com/en/actions/security-for-github-actions/security-guides/security-hardening-for-github-actions — recommends full-length commit SHA pinning when a dependency lockfile is unavailable; permissions should default to least privilege. This supports SHA-pinned setup-dotnet and job-scoped `contents: write` for promotion only.
+- `actions/setup-dotnet` release history: https://github.com/actions/setup-dotnet/releases — confirms maintained .NET setup action releases; the plan's exact full SHA should be resolved and verified at implementation time rather than copied from a mutable tag.
+- .NET tool-install reference: https://learn.microsoft.com/en-us/dotnet/core/tools/dotnet-tool-install — `--tool-path` and `--configfile` are supported; an explicit config file uses only that configuration, and omitting `--version` installs the latest stable package. Run from the fresh isolated directory to avoid caller ancestor `global.json` and tool manifest discovery. Set package and HTTP cache locations inside the fresh temp root as the plan specifies.
+- NuGet package page: https://www.nuget.org/packages/DigitalWorker.EncapsulateCLI — latest stable observed is 1.0.1, with 1.0.0 also listed.
+
+### 16.4 Research findings and plan attention points
+
+- The existing publish workflow's broad `release: published` trigger would publish the CLI for an `action-v*` Marketplace release. The planned declarative CLI-tag guard is therefore necessary; preserve manual dispatch for intentional CLI publishing.
+- The proposed action's direct-run parity fixture design is important because CLI wording/footer may evolve with latest-stable installs. Keep fixture workspace separate from the action checkout so the scanner does not scan the repository's own `.cs` files.
+- The scan plan says to replay captured stdout/stderr unchanged, but separately proposes adding a newline when a stream has no final newline. Those requirements conflict with byte-exact output. Resolve by replaying captured bytes without normalization; test no-final-newline explicitly. Keep GitHub workflow-command processing suspended around replay and resume it in a `finally` path. Since stdout and stderr are distinct streams, document/test that inter-stream ordering is not preserved.
+- Release history is sparse: only CLI `v1.0.1` exists; no action tag or moving major tag provides a release baseline. Stable action version classification must use `action-vMAJOR.MINOR.PATCH`, independent of CLI `v*` tags. Candidate tags should verify without promotion; promotion should check ancestry, highest stable version, strictly monotonic version, existing `v1` validity and compare-and-swap lease as specified by the P1 plan.
+- The isolated `dotnet tool install` default behavior is an officially documented latest-stable resolution, not an inferred NuGet API lookup. A fresh tool path per invocation avoids the observed behavior where installing into an already-populated tool path keeps its existing version.
+
+### 16.5 Sources / relevant existing files
+
+- Task/requirements: `Docs/_Current/prompt.md` P1 section (especially target layout, test matrix, acceptance criteria and approval state).
+- Existing flow: `Docs/_Current/navigation-map-p1-encapsulate-action.md`.
+- CLI contract and install guidance: `EncapsulateCli/Encapsulate/README.md`; `EncapsulateCli/Encapsulate/Encapsulate.csproj`.
+- Scan boundary: `EncapsulateCli/Encapsulate/Program.cs`; `EncapsulateCli/Encapsulate/Data/SourceTree.cs`; `EncapsulateCli/Encapsulate/Presentation/Report.cs`.
+- Existing release workflow: `.github/workflows/publish-encapsulate.yml`.
+- Ignore state: `.gitignore` (no `.Tmp/` rule currently).
+
+Research artifact is this appended section in `Docs/_Current/context.md`. No application code, workflows, tags, releases, git state, or other documentation were changed by this research run.
+
+---
+
+## 17. P1 Encapsulate GitHub Action — current-worktree research update (2026-12-29)
+
+**Workflow:** `/research-context` (session `99412cf1220a482ab402d57444d5fcae`). Research only; no git writes. This update corrects stale statements in §16 for this worktree and preserves all prior context.
+
+### 17.1 Current state and release collision
+
+- The local repository tag listing has exactly `v1.0.1`; no `action-v*` or `v1` tag is present. `git log` identifies the CLI package-version/tag history at commit `74b3206`; the current branch history includes the release workflow.
+- `.github/workflows/publish-encapsulate.yml` triggers on `workflow_dispatch` and every `release: published`, then tests, packs and pushes `DigitalWorker.EncapsulateCLI`. Therefore publishing the first action release `action-v1.0.0` would also trigger an unintended NuGet CLI publish unless the `publish` job has a tag-classification guard.
+- Action stable tags use `action-v1.MINOR.PATCH`, beginning at `action-v1.0.0`; CLI tags remain `vX.Y.Z`. The moving action major ref is `v1`, so the existing CLI tag namespace and action major ref intentionally overlap in the `v1` spelling but are distinct Git refs (`refs/tags/v1.0.1` versus `refs/tags/v1`). Do not infer action releases from CLI tags.
+- Corrected approved plan in `Docs/_Current/prompt.md` §“High-Level Plan: P1 Encapsulate GitHub Action (corrected, /high-level-plan)” lines 13–123 supersedes all older P1 drafts. Approval is recorded at lines 15–17. It explicitly removes ancestry/highest-tag gates and automated/workflow rollback; preserve numeric monotonicity, the stable published-release check, lease-protected promotion, and manual rollback procedure.
+
+### 17.2 Pins, Marketplace preflight, and routing rules
+
+- Approved `actions/setup-dotnet` pin: v5.4.0, full SHA `26b0ec14cb23fa6904739307f278c14f94c95bf1`, with `dotnet-version: '10.0.x'`. The plan requires rechecking the SHA at implementation time. Existing publish workflow still uses mutable `actions/setup-dotnet@v4` and `actions/checkout@v4`.
+- `action.yml` Marketplace metadata must have a name and description no longer than 125 characters, valid branding icon/color, composite runs, zero inputs, and full-SHA `uses` references. Marketplace display-name availability is a one-time owner preflight; do not make CI query it because the lookup would conflict with the repo's own listing after publication. README plan requests the approved name and an owner-side Marketplace selection, but this worktree contains no `action.yml` and no selected Marketplace name. This name remains an owner input, not an implementation fact.
+- Routing in the approved plan: manual dispatch -> CLI; non-prerelease release tag matching `^v(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)$` -> CLI; non-prerelease `^action-v1\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)$` -> action; prereleases, malformed tags and all other tags -> neither. An action release must never reach NuGet publish.
+- Promotion: after action verification only, target must still resolve to verified SHA and have a published non-draft/non-prerelease GitHub release. Create `v1` if absent; no-op when already at verified SHA; otherwise current `v1` must map to a stable action tag with a published stable release and target version must be numerically greater. Push with `--force-with-lease`; re-read and retry at most once after an unconfirmed push. Only promotion has `contents: write`, serialized by `concurrency: action-v1`. Rollback is manual via prerelease-marking the bad release and lease-pushing the prior SHA; no workflow dispatch rollback.
+
+### 17.3 CLI contract and fixture evidence
+
+- `EncapsulateCli/Encapsulate/Program.cs`: `public static int Main(string[] args)`; `public int Run(IReadOnlyList<string> args, TextWriter output, TextWriter error)`. Valid scans return 0 whether findings exist or not; invalid usage/path returns 2. Scan runs in `$GITHUB_WORKSPACE` with no positional arguments, so the CLI recursively scans caller C# files.
+- The report format comes from `Presentation/Report.cs` and the CLI README. Finding example is `Api/LinkEndpoints.cs:` then `  Feature Envy (50, 13)` and `  Primitive Obsession (50, 31)`; paths and positions are 1-based. `Program.cs` always appends this exact footer, including clean scans:
+
+  ```text
+  ---
+  Ship 4–6× faster than regular AI on day one — and keep pulling away at month 12.
+  Stop paying cleanup tax for AI slop by minute 10: read-only PR audits (DW Reviewer) or autonomous clean PRs (DW Agent — built this CLI).
+  Free trial, no card: https://agiledigitalworker.com
+  ```
+
+- Existing fixture: `tests/action/fixtures/findings/Order.cs` has `Invoice.Sum` on line 11, column 40 for `order.Total` (Feature Envy first access) and `Invoice.Record` on line 13, column 67 for the first PO argument `order.Total` (columns independently counted from the fixture text). Expected grouped output header is `Order.cs:` with FE `(11, 40)` and PO `(13, 67)`, followed by the literal full footer. Confirm exact reported PO location against the CLI during implementation; the approved matrix requires exact paths, 1-based line/column, and literal footer.
+- `tests/action/fixtures/clean/Ledger.cs` currently has no findings; expected output is footer only. `tests/action/fixtures/special/Path with spaces é/Order.cs` is the existing spaces/Unicode path fixture. Approved matrix additionally calls for a runtime-generated Linux/macOS path beginning `::warning::`, repeat invocation, hostile caller `global.json`/`NuGet.config`, preinstalled global tool, and separate caller workspace from `_action/` checkout.
+- Existing scan script is present and untracked. It streams bytes into one stdout, uses stop-commands, and passes exit code, but its current implementation and tests are draft work and must be compared to the approved plan, especially exception-safe resume and separate-workspace matrix requirements. Existing Pester files are `ActionMetadata.Tests.ps1`, `Install.Tests.ps1`, `Scan.Tests.ps1`, `Promote.Tests.ps1`; local promotion tests use a bare repository and stub `gh`, not the real remote.
+
+### 17.4 Key references
+
+- Approved source of truth: `Docs/_Current/prompt.md` lines 13–123.
+- Planned component flow: `Docs/_Current/navigation-map-p1-encapsulate-action.md`.
+- Current release workflow: `.github/workflows/publish-encapsulate.yml`.
+- CLI output and contract: `EncapsulateCli/Encapsulate/Program.cs`, `EncapsulateCli/Encapsulate/Presentation/Report.cs`, `EncapsulateCli/Encapsulate/README.md`.
+- Draft action scripts/tests and fixtures: `scripts/encapsulate-action/` and `tests/action/`.

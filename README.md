@@ -30,9 +30,11 @@ Scan the repository in CI with the composite action on GitHub-hosted Linux, Wind
 steps:
   - uses: actions/checkout@v4
   - uses: grandua/Digital-Worker-Demo@v1
+    with:
+      path: src/Orders   # optional: scan a subfolder or a single .cs file
 ```
 
-- **One optional input.** `path` (default empty) selects a file or subfolder to scan. Empty scans the whole `GITHUB_WORKSPACE`. A relative path is resolved against the workspace; a rooted path is used as given. A path that does not exist fails the step with the scanner's exit code 2. Example: `- uses: grandua/Digital-Worker-Demo@v1` with `with: { path: src/Orders }`. The action installs the latest stable `DigitalWorker.EncapsulateCLI` from nuget.org into a fresh directory, then scans the selected path. The output is the CLI's output, unmodified.
+- **One optional input.** `path` (default empty) selects a file or subfolder to scan. Empty scans the whole `GITHUB_WORKSPACE`. A relative path is resolved against the workspace; a rooted path is used as given. A path that does not exist fails the step with the scanner's exit code 2. Reported file paths are relative to the scanned path, not the workspace root — `path: src/Orders` prints headers like `Invoice.cs:`, not `src/Orders/Invoice.cs:`. The action installs the latest stable `DigitalWorker.EncapsulateCLI` from nuget.org into a fresh directory, then scans the selected path. The output is the CLI's output, unmodified.
 - **Advisory findings and exit code.** Findings never fail the step. Setup, install and scanner errors do, and the step exits with the tool's exit code.
 - **Output is data.** Workflow command text in the scanned output (for example `::error::`) is printed, not executed.
 - **Versions.** `v1` advances to a higher stable `action-v1.MINOR.PATCH` release after verification. Pin a full commit SHA to fix the action code; every run still installs the latest stable CLI.

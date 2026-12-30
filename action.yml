@@ -1,4 +1,4 @@
-name: Encapsulate
+name: Encapsulate Action
 description: Reports Feature Envy and Primitive Obsession in C# files. Keeps AI-written code encapsulated as your codebase grows.
 branding:
   icon: search

@@ -12,7 +12,7 @@
     <PackAsTool>true</PackAsTool>
     <ToolCommandName>encapsulate</ToolCommandName>
     <PackageId>DigitalWorker.EncapsulateCLI</PackageId>
-    <Version>1.0.1</Version>
+    <Version>1.0.2</Version>
     <Authors>Agile Design llc</Authors>
     <Company>Agile Design llc</Company>
     <Description>Zero-configuration .NET 10 Roslyn CLI that detects Feature Envy and Primitive Obsession encapsulation smells in C# code. Fully local — no telemetry, no network calls, nothing leaves your machine.</Description>

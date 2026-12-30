@@ -1,5 +1,5 @@
 name: Encapsulate
-description: Reports Feature Envy and Primitive Obsession in C# files. Free to use (source-available).
+description: Reports Feature Envy and Primitive Obsession in C# files. Keeps AI-written code encapsulated as your codebase grows.
 branding:
   icon: search
   color: blue

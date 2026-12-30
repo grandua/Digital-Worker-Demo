@@ -1,10 +1,12 @@
 #Requires -Version 7.0
-# Preflight for the root composite action: Marketplace metadata, zero inputs, pinned uses, pwsh shells, README line.
+# Preflight for the root composite action: Marketplace metadata, one optional path input, pinned uses, pwsh shells, no inline inputs, README line.
 
 BeforeAll {
     $script:Repo = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
     $script:ActionFile = Join-Path $script:Repo 'action.yml'
     $script:Readme = Join-Path $script:Repo 'README.md'
+    # The only inputs block allowed: the whole section is one optional path input with an empty default, directly before runs.
+    $script:OptionalPathInput = "(?m)^inputs:\r?\n  path:\r?\n    description: .+\r?\n    required: false\r?\n    default: ''\r?\nruns:"
 
     # Returns the list of preflight violations for the given action.yml and README text.
     function Get-PreflightViolations {
@@ -18,7 +20,8 @@ BeforeAll {
         if ($Action -notmatch '(?m)^\s+icon:\s*(search|shield|check-circle|code|alert-triangle|lock)\s*$') { $problems.Add('bad or missing branding icon') }
         if ($Action -notmatch '(?m)^\s+color:\s*(white|yellow|blue|green|orange|red|purple|gray-dark)\s*$') { $problems.Add('bad or missing branding color') }
         if ($Action -notmatch '(?m)^runs:\s*$' -or $Action -notmatch '(?m)^\s+using:\s*composite\s*$') { $problems.Add('not a composite action') }
-        if ($Action -match '(?m)^inputs:') { $problems.Add('has inputs') }
+        if ($Action -match '(?m)^inputs:' -and $Action -notmatch $script:OptionalPathInput) { $problems.Add('inputs other than an optional path input with default empty') }
+        if ($Action -match '(?m)^\s+run:.*\$\{\{\s*inputs\.') { $problems.Add('input interpolated inline in run; pass it via env') }
         foreach ($match in [regex]::Matches($Action, '(?m)^\s+uses:\s*(\S+)')) {
             $reference = $match.Groups[1].Value
             if (-not $reference.StartsWith('./') -and $reference -notmatch '@[0-9a-f]{40}$') { $problems.Add("unpinned uses: $reference") }
@@ -48,6 +51,7 @@ runs:
       run: ./scripts/encapsulate-action/Install-EncapsulateTool.ps1
 '@
     $script:ValidReadme = "Use it:`n`n``````yaml`n      - uses: grandua/Digital-Worker-Demo@v1`n``````"
+    $script:WithPath = $script:Valid -replace '(?m)^runs:', "inputs:`n  path:`n    description: File or folder to scan.`n    required: false`n    default: ''`nruns:"
 }
 
 # Evaluated at discovery, so the skip condition is known before any test runs.
@@ -82,6 +86,24 @@ Describe 'Action preflight' {
 
     It 'rejects a README without the uses line' {
         @(Get-PreflightViolations -Action $script:Valid -ReadmeText 'no usage here').Count | Should -Be 1
+    }
+
+    It 'accepts the optional path input with an empty default' {
+        Get-PreflightViolations -Action $script:WithPath -ReadmeText $script:ValidReadme | Should -BeNullOrEmpty
+    }
+
+    It 'rejects <Case> on the path input' -ForEach @(
+        @{ Case = 'a required path'; Find = 'required: false'; Replace = 'required: true' }
+        @{ Case = 'a non-empty default'; Find = "default: ''"; Replace = 'default: workspace' }
+        @{ Case = 'an extra input'; Find = '(?m)^runs:'; Replace = "  other:`n    description: extra`n    required: false`n    default: ''`nruns:" }
+    ) {
+        $action = $script:WithPath -replace $Find, $Replace
+        @(Get-PreflightViolations -Action $action -ReadmeText $script:ValidReadme).Count | Should -BeGreaterThan 0
+    }
+
+    It 'rejects an input interpolated inline in a run step' {
+        $action = $script:WithPath -replace 'run: \./scripts/encapsulate-action/Install-EncapsulateTool\.ps1', 'run: ./Install.ps1 ${{ inputs.path }}'
+        @(Get-PreflightViolations -Action $action -ReadmeText $script:ValidReadme) | Should -Contain 'input interpolated inline in run; pass it via env'
     }
 
     It 'passes for the repository action.yml and README' -Skip:$script:RepositoryActionMissing {

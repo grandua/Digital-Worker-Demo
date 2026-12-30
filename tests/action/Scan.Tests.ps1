@@ -47,16 +47,22 @@ exit "${STUB_CODE:-0}"
     }
 
     function Invoke-Scan {
-        param([hashtable] $Stub = @{}, [hashtable] $Environment = @{})
-        $script:Run = Join-Path $script:Root ([guid]::NewGuid().ToString('N'))
-        New-Item -ItemType Directory -Force -Path $script:Run | Out-Null
+        param([hashtable] $Stub = @{}, [hashtable] $Environment = @{}, [string] $Run = (New-RunFolder))
+        $script:Run = $Run
         $vars = @{
-            GITHUB_WORKSPACE = $script:Run
+            GITHUB_WORKSPACE = $script:Run; ENCAPSULATE_SCAN_PATH = $null
             STUB_OUT = $null; STUB_ERR = $null; STUB_PWD = $null; STUB_ARGS = $null; STUB_CODE = $null
         }
         foreach ($key in $Stub.Keys) { $vars[$key] = $Stub[$key] }
         foreach ($key in $Environment.Keys) { $vars[$key] = $Environment[$key] }
         Invoke-ProcessRaw -FileName 'pwsh' -Arguments @('-NoProfile', '-File', $script:Scan, '-ToolPath', $stubPath) -WorkingDirectory $script:Run -Environment $vars
+    }
+
+    # Creates an empty, uniquely named workspace folder under the test root and returns its path.
+    function New-RunFolder {
+        $folder = Join-Path $script:Root ([guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Force -Path $folder | Out-Null
+        $folder
     }
 
     # Splits stdout into the stop-commands envelope: the token, the bytes between the markers, and the marker check.
@@ -122,6 +128,55 @@ Describe 'Invoke-EncapsulateScan.ps1' -Skip:$IsWindows {
         $lines = Get-ToolLines $result
         $lines[0] | Should -Be '1'
         $lines[1] | Should -Be $folder
+    }
+
+    It 'treats an empty ENCAPSULATE_SCAN_PATH as the workspace' {
+        $result = Invoke-Scan -Stub @{ STUB_ARGS = '1' } -Environment @{ ENCAPSULATE_SCAN_PATH = '' }
+        $result.ExitCode | Should -Be 0
+        $lines = Get-ToolLines $result
+        $lines[0] | Should -Be '1'
+        $lines[1] | Should -Be $script:Run
+    }
+
+    It 'resolves a relative folder against the workspace' {
+        $run = New-RunFolder
+        New-Item -ItemType Directory -Force -Path (Join-Path $run 'src/app') | Out-Null
+        $result = Invoke-Scan -Run $run -Stub @{ STUB_ARGS = '1' } -Environment @{ ENCAPSULATE_SCAN_PATH = 'src/app' }
+        $result.ExitCode | Should -Be 0
+        $lines = Get-ToolLines $result
+        $lines.Count | Should -Be 2
+        $lines[1] | Should -Be (Join-Path $run 'src/app')
+    }
+
+    It 'resolves a relative file with spaces and Unicode in its path to one argument' {
+        $run = New-RunFolder
+        $relative = 'Path with spaces ' + [char] 0x00E9 + '/Order.cs'
+        $file = Join-Path $run $relative
+        New-Item -ItemType Directory -Force -Path (Split-Path $file) | Out-Null
+        Set-Content -LiteralPath $file -Value 'class Order { }' -NoNewline
+        $result = Invoke-Scan -Run $run -Stub @{ STUB_ARGS = '1' } -Environment @{ ENCAPSULATE_SCAN_PATH = $relative }
+        $result.ExitCode | Should -Be 0
+        $lines = Get-ToolLines $result
+        $lines[0] | Should -Be '1'
+        $lines[1] | Should -Be $file
+    }
+
+    It 'passes a rooted path through unchanged' {
+        $run = New-RunFolder
+        $file = Join-Path $run 'Rooted.cs'
+        Set-Content -LiteralPath $file -Value 'class Rooted { }' -NoNewline
+        $result = Invoke-Scan -Run $run -Stub @{ STUB_ARGS = '1' } -Environment @{ ENCAPSULATE_SCAN_PATH = $file }
+        $result.ExitCode | Should -Be 0
+        (Get-ToolLines $result)[1] | Should -Be $file
+    }
+
+    It 'forwards a missing path and preserves the tool exit code 2' {
+        $run = New-RunFolder
+        $result = Invoke-Scan -Run $run -Stub @{ STUB_ARGS = '1'; STUB_CODE = '2' } -Environment @{ ENCAPSULATE_SCAN_PATH = 'no/such dir' }
+        $result.ExitCode | Should -Be 2
+        $lines = Get-ToolLines $result
+        $lines[0] | Should -Be '1'
+        $lines[1] | Should -Be (Join-Path $run 'no/such dir')
     }
 
     It 'streams large stdout and stderr without deadlock' {

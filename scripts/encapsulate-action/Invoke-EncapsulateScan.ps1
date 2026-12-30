@@ -3,7 +3,8 @@
 .SYNOPSIS
     Runs the installed encapsulate tool in GITHUB_WORKSPACE and streams its output inside a stop-commands window.
 .DESCRIPTION
-    The tool runs with GITHUB_WORKSPACE as its single argument. Its stdout and stderr are read live and written, byte for byte, to one stdout stream in the order
+    The tool runs with one argument: the scan target from the ENCAPSULATE_SCAN_PATH environment variable (empty means GITHUB_WORKSPACE; a relative value is resolved against it).
+    Its stdout and stderr are read live and written, byte for byte, to one stdout stream in the order
     they arrive. Command processing is suspended with a fresh token before the tool starts and resumed in a
     finally block, so workflow command text in the output is printed, not executed. The newline before the
     resume marker is added only when the last byte written was not a newline. The tool's exit code is passed
@@ -52,7 +53,15 @@ function Copy-ToolOutput {
     $last
 }
 
+function Resolve-ScanTarget {
+    param([string] $Workspace, [string] $Path)
+    if ([string]::IsNullOrEmpty($Path)) { return $Workspace }
+    if ([IO.Path]::IsPathRooted($Path)) { return $Path }
+    [IO.Path]::Combine($Workspace, $Path)
+}
+
 $workspace = if ($env:GITHUB_WORKSPACE) { $env:GITHUB_WORKSPACE } else { (Get-Location).Path }
+$target = Resolve-ScanTarget -Workspace $workspace -Path $env:ENCAPSULATE_SCAN_PATH
 $token = [guid]::NewGuid().ToString('N')
 $stdout = [Console]::OpenStandardOutput()
 $exitCode = 1
@@ -60,7 +69,7 @@ $exitCode = 1
 Write-Line -Stream $stdout -Text "::stop-commands::$token"
 try {
     $startInfo = [System.Diagnostics.ProcessStartInfo]::new($ToolPath)
-    $startInfo.ArgumentList.Add($workspace)
+    $startInfo.ArgumentList.Add($target)
     $startInfo.WorkingDirectory = $workspace
     $startInfo.UseShellExecute = $false
     $startInfo.RedirectStandardOutput = $true

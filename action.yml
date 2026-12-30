@@ -3,6 +3,11 @@ description: Reports Feature Envy and Primitive Obsession in C# files. Free to u
 branding:
   icon: search
   color: blue
+inputs:
+  path:
+    description: 'File or folder to scan. Relative paths are resolved against the workspace; empty scans the whole workspace.'
+    required: false
+    default: ''
 runs:
   using: composite
   steps:
@@ -16,8 +21,9 @@ runs:
       shell: pwsh
       run: '& "$env:GITHUB_ACTION_PATH/scripts/encapsulate-action/Install-EncapsulateTool.ps1"'
 
-    - name: Scan GITHUB_WORKSPACE
+    - name: Scan selected path
       shell: pwsh
       env:
         ENCAPSULATE_TOOL_PATH: ${{ steps.install.outputs.tool-path }}
+        ENCAPSULATE_SCAN_PATH: ${{ inputs.path }}
       run: '& "$env:GITHUB_ACTION_PATH/scripts/encapsulate-action/Invoke-EncapsulateScan.ps1" -ToolPath $env:ENCAPSULATE_TOOL_PATH'

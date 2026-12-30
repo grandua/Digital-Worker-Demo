@@ -5,6 +5,8 @@ A zero-configuration .NET 10 console tool that reports two encapsulation smells 
 - **Feature Envy (FE)**: a method, accessor or initializer reads two or more field/property occurrences on the same external receiver (for example `order.Total` and `order.Tax`). Accesses through `this`, `base` or implicit `this` are not counted.
 - **Primitive Obsession (PO)**: a single invocation or object creation passes two or more separate arguments that are fields/properties of the same receiver (for example `new Pair(order.Total, order.Tax)`).
 
+To run the scanner in CI, use the GitHub Action (`uses: grandua/Digital-Worker-Demo@v1`), described in the [repository README](../../README.md#github-action).
+
 ## Install and usage
 
 Install globally from NuGet ([`DigitalWorker.EncapsulateCLI`](https://www.nuget.org/packages/DigitalWorker.EncapsulateCLI)):

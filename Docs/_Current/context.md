@@ -721,12 +721,104 @@ Research complete. Only `Docs/_Current/context.md` was written (this appended se
 - Existing sections 7 and 12 contain the two-level repository dependency map and relevant source examples; no existing detector was found. Microsoft's syntax model documentation confirms syntax trees preserve source structure even for malformed code: https://learn.microsoft.com/en-us/dotnet/csharp/roslyn-sdk/work-with-syntax. Semantic binding remains best-effort when references or symbols are unavailable.
 - The plan's verification command at `prompt.md:66` names `Encapsulate/Encapsulate.slnx`, whereas its placement at `prompt.md:19` and `:67` names root `Encapsulate.slnx`. Reconcile the path before verification; this is a plan inconsistency, not a separate human approval checkpoint.
 
-## 16. Research update — duplicate/ambiguous type declarations warning (2026-12-29)
+## 16. Research update — P1 Encapsulate GitHub Action
+
+**Workflow:** `/research-context` (WorkflowsMcp-http), session `533aa1f9ba524a8daa64b38bb69ae88c`.
+**Status:** complete — 9/9 steps; workflow status reported `complete`.
+**Scope:** research only. `Docs/_Current/prompt.md` §P1 is the task reference; `Docs/_Current/navigation-map-p1-encapsulate-action.md` is the matching existing navigation map. This section adds P1 evidence without modifying either file.
+
+### 16.1 Current repository facts
+
+- CLI is at `EncapsulateCli/Encapsulate`; `Encapsulate.csproj` targets `net10.0`, is a .NET tool (`ToolCommandName=encapsulate`), and packages `DigitalWorker.EncapsulateCLI` version `1.0.1`.
+- NuGet.org package page currently lists stable `1.0.1` and `1.0.0`, with `1.0.1` latest; package targets .NET 10.0 and has no package dependencies.
+- Current `.github/workflows/publish-encapsulate.yml` triggers on `workflow_dispatch` and every published release. It uses `actions/checkout@v4`, `actions/setup-dotnet@v4` with `10.0.x`, tests `Encapsulate.slnx`, packs `EncapsulateCli/Encapsulate/Encapsulate.csproj`, then invokes `NuGet/login@v1` and pushes to NuGet.org.
+- Local tag listing and `git ls-remote --tags origin` show CLI tag `v1.0.1` only; there is no `action-v*` or `v1` tag. `git log` shows CLI tag commit `74b3206` and the publish workflow history.
+- No root `action.yml`, action scripts, action-specific workflows, Pester tests, or fixtures are present in this worktree. The action plan and navigation map are present. `Docs/cross-class-concepts-glossary.md` is absent. `.gitignore` does not ignore `.Tmp/`.
+- The worktree already has user-authored changes in `Docs/_Current/prompt.md` and an untracked `Docs/_Current/navigation-map-p1-encapsulate-action.md`; those were inspected and preserved.
+
+### 16.2 Existing code and reusable contracts
+
+- `EncapsulateCli/Encapsulate/Program.cs`: `public static int Main(string[] args)` delegates to `Run(args, Console.Out, Console.Error)`; `public int Run(IReadOnlyList<string> args, TextWriter output, TextWriter error)` checks argument count, creates `SourceTree`, and routes missing paths to stderr/exit 2. `Scan(SourceTree, TextWriter)` renders findings, writes the attribution footer, and returns 0.
+- `EncapsulateCli/Encapsulate/Data/SourceTree.cs`: `public static SourceTree FromArguments(IReadOnlyList<string> arguments)` defaults to CWD; `public bool Exists`; `public IReadOnlyList<SourceFile> ReadSources()`. `EncapsulateCli/Encapsulate/Presentation/Report.cs` renders file-grouped findings.
+- `EncapsulateCli/Encapsulate/README.md` documents invocation, grouped paths, 1-based line/column, footer/output behavior, and exit contract: successful scans (findings or clean) return 0; invalid arguments/path return 2. It documents inaccessible directory entries as skipped, and source read failures for a single-file input are unhandled.
+- For the action, scan execution must use `$GITHUB_WORKSPACE` as the working directory and no positional path, which invokes the existing CLI's CWD-recursive scan. CLI process stdout includes an attribution footer even when there are no findings; stderr contains error text only. It does not echo scanned source.
+
+### 16.3 Official documentation and implementation implications
+
+- GitHub composite action guide: https://docs.github.com/en/actions/sharing-automations/creating-actions/creating-a-composite-action — root `action.yml` metadata declares `runs.using: composite`; each `run` step explicitly declares a shell. Local action use is supported.
+- GitHub security hardening: https://docs.github.com/en/actions/security-for-github-actions/security-guides/security-hardening-for-github-actions — recommends full-length commit SHA pinning when a dependency lockfile is unavailable; permissions should default to least privilege. This supports SHA-pinned setup-dotnet and job-scoped `contents: write` for promotion only.
+- `actions/setup-dotnet` release history: https://github.com/actions/setup-dotnet/releases — confirms maintained .NET setup action releases; the plan's exact full SHA should be resolved and verified at implementation time rather than copied from a mutable tag.
+- .NET tool-install reference: https://learn.microsoft.com/en-us/dotnet/core/tools/dotnet-tool-install — `--tool-path` and `--configfile` are supported; an explicit config file uses only that configuration, and omitting `--version` installs the latest stable package. Run from the fresh isolated directory to avoid caller ancestor `global.json` and tool manifest discovery. Set package and HTTP cache locations inside the fresh temp root as the plan specifies.
+- NuGet package page: https://www.nuget.org/packages/DigitalWorker.EncapsulateCLI — latest stable observed is 1.0.1, with 1.0.0 also listed.
+
+### 16.4 Research findings and plan attention points
+
+- The existing publish workflow's broad `release: published` trigger would publish the CLI for an `action-v*` Marketplace release. The planned declarative CLI-tag guard is therefore necessary; preserve manual dispatch for intentional CLI publishing.
+- The proposed action's direct-run parity fixture design is important because CLI wording/footer may evolve with latest-stable installs. Keep fixture workspace separate from the action checkout so the scanner does not scan the repository's own `.cs` files.
+- The scan plan says to replay captured stdout/stderr unchanged, but separately proposes adding a newline when a stream has no final newline. Those requirements conflict with byte-exact output. Resolve by replaying captured bytes without normalization; test no-final-newline explicitly. Keep GitHub workflow-command processing suspended around replay and resume it in a `finally` path. Since stdout and stderr are distinct streams, document/test that inter-stream ordering is not preserved.
+- Release history is sparse: only CLI `v1.0.1` exists; no action tag or moving major tag provides a release baseline. Stable action version classification must use `action-vMAJOR.MINOR.PATCH`, independent of CLI `v*` tags. Candidate tags should verify without promotion; promotion should check ancestry, highest stable version, strictly monotonic version, existing `v1` validity and compare-and-swap lease as specified by the P1 plan.
+- The isolated `dotnet tool install` default behavior is an officially documented latest-stable resolution, not an inferred NuGet API lookup. A fresh tool path per invocation avoids the observed behavior where installing into an already-populated tool path keeps its existing version.
+
+### 16.5 Sources / relevant existing files
+
+- Task/requirements: `Docs/_Current/prompt.md` P1 section (especially target layout, test matrix, acceptance criteria and approval state).
+- Existing flow: `Docs/_Current/navigation-map-p1-encapsulate-action.md`.
+- CLI contract and install guidance: `EncapsulateCli/Encapsulate/README.md`; `EncapsulateCli/Encapsulate/Encapsulate.csproj`.
+- Scan boundary: `EncapsulateCli/Encapsulate/Program.cs`; `EncapsulateCli/Encapsulate/Data/SourceTree.cs`; `EncapsulateCli/Encapsulate/Presentation/Report.cs`.
+- Existing release workflow: `.github/workflows/publish-encapsulate.yml`.
+- Ignore state: `.gitignore` (no `.Tmp/` rule currently).
+
+Research artifact is this appended section in `Docs/_Current/context.md`. No application code, workflows, tags, releases, git state, or other documentation were changed by this research run.
+
+---
+
+## 17. P1 Encapsulate GitHub Action — current-worktree research update (2026-12-29)
+
+**Workflow:** `/research-context` (session `99412cf1220a482ab402d57444d5fcae`). Research only; no git writes. This update corrects stale statements in §16 for this worktree and preserves all prior context.
+
+### 17.1 Current state and release collision
+
+- The local repository tag listing has exactly `v1.0.1`; no `action-v*` or `v1` tag is present. `git log` identifies the CLI package-version/tag history at commit `74b3206`; the current branch history includes the release workflow.
+- `.github/workflows/publish-encapsulate.yml` triggers on `workflow_dispatch` and every `release: published`, then tests, packs and pushes `DigitalWorker.EncapsulateCLI`. Therefore publishing the first action release `action-v1.0.0` would also trigger an unintended NuGet CLI publish unless the `publish` job has a tag-classification guard.
+- Action stable tags use `action-v1.MINOR.PATCH`, beginning at `action-v1.0.0`; CLI tags remain `vX.Y.Z`. The moving action major ref is `v1`, so the existing CLI tag namespace and action major ref intentionally overlap in the `v1` spelling but are distinct Git refs (`refs/tags/v1.0.1` versus `refs/tags/v1`). Do not infer action releases from CLI tags.
+- Corrected approved plan in `Docs/_Current/prompt.md` §“High-Level Plan: P1 Encapsulate GitHub Action (corrected, /high-level-plan)” lines 13–123 supersedes all older P1 drafts. Approval is recorded at lines 15–17. It explicitly removes ancestry/highest-tag gates and automated/workflow rollback; preserve numeric monotonicity, the stable published-release check, lease-protected promotion, and manual rollback procedure.
+
+### 17.2 Pins, Marketplace preflight, and routing rules
+
+- Approved `actions/setup-dotnet` pin: v5.4.0, full SHA `26b0ec14cb23fa6904739307f278c14f94c95bf1`, with `dotnet-version: '10.0.x'`. The plan requires rechecking the SHA at implementation time. Existing publish workflow still uses mutable `actions/setup-dotnet@v4` and `actions/checkout@v4`.
+- `action.yml` Marketplace metadata must have a name and description no longer than 125 characters, valid branding icon/color, composite runs, zero inputs, and full-SHA `uses` references. Marketplace display-name availability is a one-time owner preflight; do not make CI query it because the lookup would conflict with the repo's own listing after publication. README plan requests the approved name and an owner-side Marketplace selection, but this worktree contains no `action.yml` and no selected Marketplace name. This name remains an owner input, not an implementation fact.
+- Routing in the approved plan: manual dispatch -> CLI; non-prerelease release tag matching `^v(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)$` -> CLI; non-prerelease `^action-v1\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)$` -> action; prereleases, malformed tags and all other tags -> neither. An action release must never reach NuGet publish.
+- Promotion: after action verification only, target must still resolve to verified SHA and have a published non-draft/non-prerelease GitHub release. Create `v1` if absent; no-op when already at verified SHA; otherwise current `v1` must map to a stable action tag with a published stable release and target version must be numerically greater. Push with `--force-with-lease`; re-read and retry at most once after an unconfirmed push. Only promotion has `contents: write`, serialized by `concurrency: action-v1`. Rollback is manual via prerelease-marking the bad release and lease-pushing the prior SHA; no workflow dispatch rollback.
+
+### 17.3 CLI contract and fixture evidence
+
+- `EncapsulateCli/Encapsulate/Program.cs`: `public static int Main(string[] args)`; `public int Run(IReadOnlyList<string> args, TextWriter output, TextWriter error)`. Valid scans return 0 whether findings exist or not; invalid usage/path returns 2. Scan runs in `$GITHUB_WORKSPACE` with no positional arguments, so the CLI recursively scans caller C# files.
+- The report format comes from `Presentation/Report.cs` and the CLI README. Finding example is `Api/LinkEndpoints.cs:` then `  Feature Envy (50, 13)` and `  Primitive Obsession (50, 31)`; paths and positions are 1-based. `Program.cs` always appends this exact footer, including clean scans:
+
+  ```text
+  ---
+  Ship 4–6× faster than regular AI on day one — and keep pulling away at month 12.
+  Stop paying cleanup tax for AI slop by minute 10: read-only PR audits (DW Reviewer) or autonomous clean PRs (DW Agent — built this CLI).
+  Free trial, no card: https://agiledigitalworker.com
+  ```
+
+- Existing fixture: `tests/action/fixtures/findings/Order.cs` has `Invoice.Sum` on line 11, column 40 for `order.Total` (Feature Envy first access) and `Invoice.Record` on line 13, column 67 for the first PO argument `order.Total` (columns independently counted from the fixture text). Expected grouped output header is `Order.cs:` with FE `(11, 40)` and PO `(13, 67)`, followed by the literal full footer. Confirm exact reported PO location against the CLI during implementation; the approved matrix requires exact paths, 1-based line/column, and literal footer.
+- `tests/action/fixtures/clean/Ledger.cs` currently has no findings; expected output is footer only. `tests/action/fixtures/special/Path with spaces é/Order.cs` is the existing spaces/Unicode path fixture. Approved matrix additionally calls for a runtime-generated Linux/macOS path beginning `::warning::`, repeat invocation, hostile caller `global.json`/`NuGet.config`, preinstalled global tool, and separate caller workspace from `_action/` checkout.
+- Existing scan script is present and untracked. It streams bytes into one stdout, uses stop-commands, and passes exit code, but its current implementation and tests are draft work and must be compared to the approved plan, especially exception-safe resume and separate-workspace matrix requirements. Existing Pester files are `ActionMetadata.Tests.ps1`, `Install.Tests.ps1`, `Scan.Tests.ps1`, `Promote.Tests.ps1`; local promotion tests use a bare repository and stub `gh`, not the real remote.
+
+### 17.4 Key references
+
+- Approved source of truth: `Docs/_Current/prompt.md` lines 13–123.
+- Planned component flow: `Docs/_Current/navigation-map-p1-encapsulate-action.md`.
+- Current release workflow: `.github/workflows/publish-encapsulate.yml`.
+- CLI output and contract: `EncapsulateCli/Encapsulate/Program.cs`, `EncapsulateCli/Encapsulate/Presentation/Report.cs`, `EncapsulateCli/Encapsulate/README.md`.
+- Draft action scripts/tests and fixtures: `scripts/encapsulate-action/` and `tests/action/`.
+## 18. Research update — duplicate/ambiguous type declarations warning (2026-12-29)
 
 **Workflow:** `/research-context` (WorkflowsMcp-http), session `36770246708741b8827d8c036fcaddd1`.
 **Role:** research sub-agent fallback. **Scope:** research only; no production or test code changed, no git writes. Only this file was updated.
 
-### 16.1 Task restatement and acceptance criteria
+### 18.1 Task restatement and acceptance criteria
 
 When the scanned sources contain duplicate fully-qualified type declarations (Roslyn compiler errors **CS0101** / **CS0111**, which cause **CS0229** ambiguity on member accesses against the duplicated type), the CLI currently prints footer-only output and exits 0, silently dropping findings on the ambiguous types. Desired behavior:
 
@@ -738,7 +830,7 @@ When the scanned sources contain duplicate fully-qualified type declarations (Ro
 6. Add a regression test covering duplicate type declarations across scanned files.
 7. Work only in `/workdir`; no git writes; use .NET 10 (already `net10.0`, C# 14, `Microsoft.CodeAnalysis.CSharp` 5.9.0).
 
-### 16.2 Verified current architecture and root cause
+### 18.2 Verified current architecture and root cause
 
 Command/flow as built:
 
@@ -763,7 +855,7 @@ Command/flow as built:
 
 Root cause summary: `Codebase` builds the compilation but never inspects its diagnostics. Duplicate FQN type declarations in scanned files produce declaration errors CS0101 (and CS0111 for duplicate members); member accesses against the ambiguous type produce CS0229/invalid operations that the operation walker cannot count. `Program` therefore receives an empty or partial findings list, prints footer-only/partial stdout, writes nothing to stderr, and exits 0. Existing `ProgramTests` assert exact stdout and empty stderr only for clean/non-`.cs` cases; no test asserts a warning for duplicate declarations.
 
-### 16.3 Official documentation / diagnostic facts
+### 18.3 Official documentation / diagnostic facts
 
 - **CS0101** — error: `The namespace 'namespace' already contains a definition for 'identifier'` (duplicate fully-qualified type declaration). https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/compiler-messages/using-directive-errors
 - **CS0111** — error: `Type already defines a member called 'name' with the same parameter types` (duplicate member in the same/partial type). https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/compiler-messages/overload-resolution
@@ -775,7 +867,7 @@ Root cause summary: `Codebase` builds the compilation but never inspects its dia
   - `Diagnostic.Id` (string, e.g. `"CS0101"`), `Diagnostic.Severity` (`Hidden`/`Info`/`Warning`/`Error`; CS0101/CS0111 are `Error`, but CS0246 is also `Error`, so filter by exact ID, not by severity), `GetMessage()`, `Location`. https://learn.microsoft.com/en-us/dotnet/api/microsoft.codeanalysis.diagnostic?view=roslyn-dotnet-5.9.0 and https://learn.microsoft.com/en-us/dotnet/api/microsoft.codeanalysis.diagnosticseverity?view=roslyn-dotnet-5.9.0
   - Semantic model / compilation docs: https://learn.microsoft.com/en-us/dotnet/csharp/roslyn-sdk/get-started/semantic-analysis
 
-### 16.4 Where the fix belongs (design constraints)
+### 18.4 Where the fix belongs (design constraints)
 
 1. **Diagnostic detection belongs in `Codebase` (Data layer).** It is the only class holding the `CSharpCompilation` (`Codebase.cs:27`). Add one read-only member (e.g. `public bool HasAmbiguousTypeDeclarations`) computed once/lazily from the compilation. Query `compilation.GetDeclarationDiagnostics()` (or `GetDiagnostics()` if needed) and test `diagnostic.Id is "CS0101" or "CS0111"` (string comparison ordinal). Use `Any(...)`, no diagnostic message parsing. Do **not** mutate/remove duplicate sources; do not alter `FindSmells()` return type (many tests call it and expected API is `IReadOnlyList<SmellFinding>`); do not put Roslyn `Diagnostic` types in Domain or Presentation (expose a bool/count/flag, or a Domain-friendly value if detail is later wanted). Prefer lazy/cached computation so existing `Analysis`-based unit tests that never inspect the flag do not pay declaration-diagnostic cost.
 2. **Warning emission belongs in `Program` (Presentation composition root).** `Program` already owns console writes and exit codes and takes injected `TextWriter output, TextWriter error`. Pass `error` into `Scan` (or check the Codebase flag in `Run` before/after scanning) and write a single warning line to `error` when ambiguity is detected, even when `findings` is empty (footer-only case). Suggested text: `encapsulate: warning: ambiguous type declarations detected; results may be incomplete.` (exact wording is not prescribed; must disclose ambiguity and possible incomplete results). Do not throw, do not change return value from 0, do not write warning to stdout. Keep `Reject`/exit 2 behavior unchanged.
@@ -784,7 +876,7 @@ Root cause summary: `Codebase` builds the compilation but never inspects its dia
 5. **No package/config/discovery changes.** Use existing .NET 10 / Roslyn 5.9.0; no new flags or configuration; `SourceTree` still scans all `.cs` files.
 6. **Keep existing duplicate-type guard test behavior.** `Encapsulate.UnitTests/Domain/AnalysisUnitTests.cs:110-118` `DuplicateTypeNamesInTwoFilesDoNotStopAnalysis` already creates `A.cs` with `public class Dup { }` and `Target.cs` with duplicate `Dup` plus a `Target` using non-duplicate `Order`; it asserts the resolvable FE finding is still returned. This remains valid; it does not assert Program stderr or duplicate-of-accessed-type ambiguity. Do not break it.
 
-### 16.5 Regression test placement and cases
+### 18.5 Regression test placement and cases
 
 Place the CLI regression in `EncapsulateCli/Encapsulate.UnitTests/Integration/ProgramTests.cs` (it already extends `TempDirectoryTests`, has private `Run(...)` capturing `Exit`/`Output`/`Error`, and exact stdout helpers/constants `ExpectedFooter`, `ExpectedSmellLine`, `SmellyClass`). Tests should use `WriteFile` under the temp `Root`, never touch repo files. Suggested cases:
 
@@ -793,13 +885,13 @@ Place the CLI regression in `EncapsulateCli/Encapsulate.UnitTests/Integration/Pr
 - **Missing-reference negative:** a file referencing an unknown type (e.g. `Missing m;` / `Missing.Take(...)`, producing CS0246) with no duplicates. Assert exit `0`, stderr empty, and stdout unchanged. Guards against warning on any compilation error / severity-based filtering.
 - Optional direct test if `Codebase` exposes the flag: duplicate FQN declarations -> flag true; missing reference -> flag false; clean source -> flag false. If CS0111 is additionally covered, use a duplicate partial class member across files; the filter must catch both IDs. Existing `Analysis.Of`/`WithPrelude` can construct in-memory `SourceFile`s without temp files, but `ProgramTests` is the required end-to-end placement because stderr/exit/stdout are Program responsibilities.
 
-### 16.6 Local files and links to reuse
+### 18.6 Local files and links to reuse
 
 - Implementation touch points: `EncapsulateCli/Encapsulate/Data/Codebase.cs` (add diagnostic flag), `EncapsulateCli/Encapsulate/Program.cs` (pass `error`, write warning; keep exit 0/stdout), `EncapsulateCli/Encapsulate.UnitTests/Integration/ProgramTests.cs` (regression(s)); no change to `Presentation/Report.cs`, `Data/SourceTree.cs`, `Data/MemberAccess.cs`, `Data/CodeUnit.cs` required for detection/warning (they explain why findings drop).
 - Existing tests: `ProgramTests.cs` (clean/non-C#/no-arg assert empty stderr; exact stdout/footer; CRLF stdout invariant), `AnalysisUnitTests.cs:110-118`, `CorpusRegressionTests.cs`, `ReportTests.cs`, `SourceTreeTests.cs`.
 - Docs: `EncapsulateCli/Encapsulate/README.md` (behavior table, best-effort semantic coverage limitation; not modified this step), `Docs/_Current/prompt.md` (R11 duplicate top-level/type note at line 109), `Docs/_Current/crc-cards.md`, `Docs/_Current/navigation-map.md`, `Docs/_Current/context.md` §5/§14.5 for existing CLI/output contract. `Docs/cross-class-concepts-glossary.md` is absent; no glossary update applicable.
 - External references listed in §16.3 (Microsoft Learn CS0101/CS0111/CS0229 pages, Roslyn `Compilation.GetDiagnostics` / `GetDeclarationDiagnostics` / `Diagnostic` / `DiagnosticSeverity`, semantic analysis tutorial). No knowledge-base file exists in this repo; these links are recorded here in `Docs/_Current/context.md` per the "only this file" constraint.
 
-### 16.7 Status
+### 18.7 Status
 
 Research complete for this card. `Docs/_Current/context.md` is the only file written; no production/test code changed and no git writes performed. Implementation can proceed with Codebase diagnostic detection + Program stderr warning + ProgramTests regression while preserving exit 0 and stdout format.

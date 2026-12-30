@@ -6,8 +6,73 @@ on:
     types: [published]
 
 jobs:
+  route:
+    name: Route release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      kind: ${{ steps.classify.outputs.kind }}
+    steps:
+      - name: Classify the trigger
+        id: classify
+        shell: pwsh
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          TAG_NAME: ${{ github.event.release.tag_name }}
+          PRERELEASE: ${{ github.event.release.prerelease }}
+        run: |
+          # -cmatch is case-sensitive; [0-9] keeps non-ASCII digits out.
+          $kind = 'none'
+          if ($env:EVENT_NAME -eq 'workflow_dispatch') {
+            $kind = 'cli'
+          } elseif ($env:PRERELEASE -ne 'true' -and $env:TAG_NAME -cmatch '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$') {
+            $kind = 'cli'
+          } elseif ($env:PRERELEASE -ne 'true' -and $env:TAG_NAME -cmatch '^action-v1\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$') {
+            $kind = 'action'
+          }
+          Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value "kind=$kind"
+          Write-Output "Routed '$env:TAG_NAME' ($env:EVENT_NAME) to: $kind"
+
+  verify-action:
+    name: Verify action release
+    needs: route
+    if: needs.route.outputs.kind == 'action'
+    uses: ./.github/workflows/action-verify.yml
+    with:
+      ref: ${{ github.sha }}
+    permissions:
+      contents: read
+      checks: read
+
+  promote:
+    name: Promote action v1
+    needs: verify-action
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: action-v1
+      cancel-in-progress: false
+    steps:
+      - name: Checkout the promotion script from main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Move v1 to the verified release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: ./scripts/encapsulate-action/Move-ActionMajorTag.ps1 -TargetTag "${{ github.event.release.tag_name }}" -VerifiedSha "${{ github.sha }}" -RepoPath .
+
   publish:
     name: Build, Test, and Push
+    needs: route
+    if: needs.route.outputs.kind == 'cli'
     runs-on: ubuntu-latest
 
     permissions:

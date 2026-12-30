@@ -97,7 +97,13 @@ jobs:
           Copy-Item tests/action/fixtures/findings/Order.cs -Destination "$directory/Order.cs"
           Remove-Item tests/action/fixtures/findings/Order.cs
           if ($IsLinux -or $IsMacOS) {
-            Copy-Item "$directory/Order.cs" -Destination './::warning::scanner-output-marker.cs'
+            $marker = @(
+              'namespace Marker;'
+              ''
+              'public class Data { public int Total; public int Tax; }'
+              'public class Use { public void M(Data d) { var x = d.Total + d.Tax; } }'
+            )
+            Set-Content -LiteralPath './::warning::scanner-output-marker.cs' -Value $marker
           }
 
       - name: Run action again in the same job

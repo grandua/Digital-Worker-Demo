@@ -103,7 +103,7 @@ jobs:
               'public class Data { public int Total; public int Tax; }'
               'public class Use { public void M(Data d) { var x = d.Total + d.Tax; } }'
             )
-            Set-Content -LiteralPath './::warning::scanner-output-marker.cs' -Value $marker
+            [IO.File]::WriteAllLines((Join-Path $PWD './::warning::scanner-output-marker.cs'), [string[]]$marker)
           }
 
       - name: Run action again in the same job
